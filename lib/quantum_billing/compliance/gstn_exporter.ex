@@ -334,7 +334,9 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
         do: {note.subtotal || note.grand_total || 0, note.rc_tax_amount || 0},
         else: note_amounts(note, whole.taxable, whole_tax)
 
-    {cgst, sgst, igst} = split_tax(tax, Invoice.intra_state?(invoice))
+    cgst = scale(whole.cgst, tax, whole_tax)
+    sgst = if whole.igst == 0, do: tax - cgst, else: 0
+    igst = if whole.igst == 0, do: 0, else: tax - cgst
 
     base
     |> Enum.map(fn line ->
@@ -534,7 +536,7 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
 
     items
     |> Enum.map(fn item ->
-      {cgst, sgst, igst} = split_tax(InvoiceItem.tax(item), intra?)
+      {cgst, sgst, igst} = QuantumBilling.Tax.GST.line_heads(item, intra?)
 
       %{
         hsn: presence(item.hsn_sac) || @fallback_hsn,
@@ -574,9 +576,8 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
     ]
   end
 
-  # The invoice halves CGST/SGST on its total tax, the lines on their own, so
-  # they can differ by a paisa a line. The last line takes that difference so
-  # the heads match the invoice. A bigger gap is not rounding and is left alone.
+  # Stored heads are authoritative for issued documents, including invoices
+  # created before per-line half-rate rounding. Preserve those totals on export.
   defp settle_to_invoice(lines, invoice) do
     Enum.reduce(
       [cgst: head(invoice, :cgst), sgst: head(invoice, :sgst), igst: head(invoice, :igst)],
@@ -584,7 +585,7 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
       fn {key, stored}, lines ->
         diff = (stored || 0) - Enum.sum(Enum.map(lines, &Map.fetch!(&1, key)))
 
-        if diff != 0 and abs(diff) <= length(lines),
+        if diff != 0,
           do: List.update_at(lines, -1, &Map.update!(&1, key, fn value -> value + diff end)),
           else: lines
       end
@@ -640,13 +641,6 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
   # reverse-charge invoice the tax the recipient pays (rchrg "Y").
   defp head(%Invoice{} = invoice, head),
     do: QuantumBilling.EInvoice.Payload.reported_tax(invoice, head)
-
-  defp split_tax(tax, true) do
-    half = div(tax, 2)
-    {half, half, 0}
-  end
-
-  defp split_tax(tax, false), do: {0, 0, tax}
 
   # ── Shared shaping ────────────────────────────────────────────────────────
 

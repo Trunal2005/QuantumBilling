@@ -143,6 +143,21 @@ defmodule QuantumBilling.EInvoiceTest do
   end
 
   describe "the parties" do
+    test "odd-paisa item totals agree with stored invoice heads" do
+      invoice = invoice(%{}, %{"quantity" => "1", "rate" => "555.61", "tax_rate" => "18"})
+      parsed = tree(invoice)
+      assert text(parsed, ["ItemList", "Item", "CgstAmt"]) == "50.00"
+      assert text(parsed, ["ItemList", "Item", "SgstAmt"]) == "50.00"
+      assert text(parsed, ["ItemList", "Item", "TotItemVal"]) == "655.61"
+      assert text(parsed, ["ValDtls", "CgstVal"]) == "50.00"
+
+      old = Repo.update!(Ecto.Changeset.change(invoice, sgst_amount: 5_001))
+      parsed = tree(old)
+      assert text(parsed, ["ItemList", "Item", "SgstAmt"]) == "50.01"
+      assert text(parsed, ["ItemList", "Item", "TotItemVal"]) == "655.62"
+      assert text(parsed, ["ValDtls", "SgstVal"]) == "50.01"
+    end
+
     test "a buyer with a GSTIN is B2B and carries it" do
       tree = tree(invoice())
 
