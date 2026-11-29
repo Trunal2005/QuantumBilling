@@ -180,6 +180,12 @@ defmodule QuantumBillingWeb.InvoiceShowLiveTest do
   end
 
   describe "the actions drawer" do
+    test "hides the IRN action for a domestic consumer", %{conn: conn} do
+      invoice = create_invoice(%{"client_gstin" => nil})
+      {:ok, view, _} = live(conn, ~p"/invoices/#{invoice.id}")
+      refute has_element?(view, "#drawer-generate-irn")
+    end
+
     test "holds the status and every action, behind one header button", %{conn: conn} do
       invoice = create_invoice()
 

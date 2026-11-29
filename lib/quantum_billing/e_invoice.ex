@@ -100,6 +100,9 @@ defmodule QuantumBilling.EInvoice do
     }
   end
 
+  @doc "Whether the buyer is registered for domestic e-invoicing."
+  def eligible?(%Invoice{} = invoice), do: present?(invoice.client_gstin)
+
   # The IRP takes rupees and quantities as JSON numbers; amounts are stored in paise.
   defp rupees(nil), do: 0
   defp rupees(paise) when is_integer(paise), do: paise / 100
@@ -128,6 +131,7 @@ defmodule QuantumBilling.EInvoice do
     problems =
       [
         status(invoice),
+        unless(eligible?(invoice), do: "E-invoicing is not applicable to domestic B2C supplies."),
         document_type(invoice),
         seller(organization),
         buyer(invoice),

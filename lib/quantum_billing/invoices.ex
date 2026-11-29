@@ -695,8 +695,12 @@ defmodule QuantumBilling.Invoices do
   end
 
   def queue_einvoice(%Invoice{} = invoice) do
-    with :ok <- QuantumBilling.Tax.ensure_gst(invoice) do
+    with :ok <- QuantumBilling.Tax.ensure_gst(invoice),
+         true <- QuantumBilling.EInvoice.eligible?(invoice) do
       enqueue_einvoice(invoice)
+    else
+      false -> {:error, :einvoice_ineligible}
+      error -> error
     end
   end
 

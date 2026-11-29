@@ -150,13 +150,11 @@ defmodule QuantumBilling.EInvoiceTest do
       assert text(tree, ["BuyerDtls", "Gstin"]) == "27AAACN1234C1ZP"
     end
 
-    # An unregistered buyer is a legitimate supply, not an error — but the
-    # element must be absent rather than empty.
-    test "a buyer without a GSTIN is B2C and the element is omitted" do
-      tree = tree(invoice(%{"client_gstin" => nil}))
-
-      assert text(tree, ["TranDtls", "SupTyp"]) == "B2C"
-      refute "Gstin" in names(at(tree, ["BuyerDtls"]))
+    test "domestic consumers cannot request an IRN" do
+      invoice = invoice(%{"client_gstin" => nil})
+      assert {:error, problems} = EInvoice.xml_for(invoice)
+      assert Enum.any?(problems, &String.contains?(&1, "B2C"))
+      assert {:error, :einvoice_ineligible} = Invoices.queue_einvoice(invoice)
     end
 
     test "the seller comes from the organisation, split into its parts" do

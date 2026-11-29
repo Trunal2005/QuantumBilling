@@ -179,6 +179,12 @@ defmodule QuantumBillingWeb.API.V1.InvoiceController do
         {:conflict, code, message} ->
           conflict(code, message)
 
+        {:error, :einvoice_ineligible} ->
+          conflict(
+            :einvoice_not_applicable,
+            "E-invoicing is not applicable to domestic B2C supplies."
+          )
+
         {:error, :gst_only} ->
           conflict(:gst_only, QuantumBilling.Tax.gst_only_message(:e_invoice))
 
