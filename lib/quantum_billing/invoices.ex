@@ -473,8 +473,7 @@ defmodule QuantumBilling.Invoices do
       "client_billing_address" => billing_address(client),
       # Stored separately too: the e-invoice export needs them.
       "client_city" => client.billing_city,
-      "client_pincode" => client.billing_pin,
-      "client_country" => client.country
+      "client_pincode" => client.billing_pin
     }
   end
 

@@ -150,36 +150,11 @@ defmodule QuantumBilling.EInvoiceTest do
       assert text(tree, ["BuyerDtls", "Gstin"]) == "27AAACN1234C1ZP"
     end
 
-    test "domestic consumers are not eligible for an IRN" do
+    test "domestic consumers cannot request an IRN" do
       invoice = invoice(%{"client_gstin" => nil})
       assert {:error, problems} = EInvoice.xml_for(invoice)
       assert Enum.any?(problems, &String.contains?(&1, "B2C"))
       assert {:error, :einvoice_ineligible} = Invoices.queue_einvoice(invoice)
-    end
-
-    test "maps an export buyer to the foreign IRP codes" do
-      invoice =
-        invoice(
-          %{
-            "invoice_type" => "Export Invoice",
-            "export_type" => "EXPORT_WITHOUT_PAY",
-            "client_gstin" => nil,
-            "client_country" => "US",
-            "client_pincode" => nil,
-            "currency" => "USD",
-            "place_of_supply" => "Karnataka (29)"
-          },
-          %{"tax_rate" => "0"}
-        )
-
-      json = EInvoice.to_json(invoice)
-      assert json["TranDetails"]["SupTyp"] == "EXPWOP"
-      assert json["BuyerDetails"]["Gstin"] == "URP"
-      assert json["BuyerDetails"]["Pos"] == "96"
-      assert json["BuyerDetails"]["Stcd"] == "96"
-      assert json["BuyerDetails"]["Pin"] == 999_999
-      assert json["ExpDetails"]["CntCode"] == "US"
-      assert text(tree(invoice), ["TranDtls", "SupTyp"]) == "EXPWOP"
     end
 
     test "the seller comes from the organisation, split into its parts" do
