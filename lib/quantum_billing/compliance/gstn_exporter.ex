@@ -77,6 +77,81 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
   """
   def generate_gstr1_json(period) do
     with :ok <- gst_business(),
+         {:ok, %{month: month, year: year}} <- validate_period(period),
+         :ok <- validate_exports(Date.new!(year, month, 1)) do
+      build_gstr1_json(period)
+    end
+  end
+
+  defp validate_exports(from) do
+    to = Date.end_of_month(from)
+
+    noted =
+      from n in CreditNote,
+        where: n.note_date >= ^from and n.note_date <= ^to and n.status != "Cancelled",
+        select: n.invoice_id
+
+    invoices =
+      Repo.all(
+        from i in Invoice.kept(),
+          where: i.export_type in ["EXPORT_WITH_PAY", "EXPORT_WITHOUT_PAY"],
+          where: i.status != "Cancelled",
+          where: (i.invoice_date >= ^from and i.invoice_date <= ^to) or i.id in subquery(noted),
+          preload: [:items]
+      )
+
+    invalid =
+      Enum.filter(invoices, fn i ->
+        rate = i.exchange_rate
+
+        invalid? =
+          head(i, :cgst) != 0 or head(i, :sgst) != 0 or
+            (i.export_type == "EXPORT_WITHOUT_PAY" and head(i, :igst) != 0) or
+            (i.currency not in [nil, "INR"] and
+               (is_nil(rate) or Decimal.compare(rate, 0) != :gt or Decimal.equal?(rate, 1)))
+
+        if invalid? do
+          true
+        else
+          totals = i |> lines() |> export_lines(i, :exp) |> sum_amounts()
+
+          export_amount(i.grand_total, i) !=
+            totals.taxable + totals.cgst + totals.sgst + totals.igst +
+              export_amount(i.round_off, i)
+        end
+      end)
+
+    invalid_notes =
+      if invalid == [] do
+        from
+        |> credit_notes_for(to)
+        |> Enum.filter(fn note ->
+          if note.invoice.export_type in ["EXPORT_WITH_PAY", "EXPORT_WITHOUT_PAY"] do
+            totals = note |> note_lines() |> export_lines(note.invoice, :exp) |> sum_amounts()
+
+            export_amount(note.grand_total, note.invoice) !=
+              totals.taxable + totals.cgst + totals.sgst + totals.igst
+          else
+            false
+          end
+        end)
+        |> Enum.map(& &1.invoice)
+      else
+        []
+      end
+
+    invalid = Enum.uniq_by(invalid ++ invalid_notes, & &1.id)
+
+    if invalid == [],
+      do: :ok,
+      else:
+        {:error,
+         "Correct export tax heads, exchange rate or converted total reconciliation before filing: " <>
+           Enum.map_join(invalid, ", ", & &1.invoice_number)}
+  end
+
+  defp build_gstr1_json(period) do
+    with :ok <- gst_business(),
          {:ok, %{period: period, month: month, year: year}} <- validate_period(period) do
       from = Date.new!(year, month, 1)
       to = Date.end_of_month(from)
@@ -155,7 +230,7 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
 
   # ── Classification ────────────────────────────────────────────────────────
 
-  # Which of Tables 4, 5 and 7 the invoice belongs to. A note follows its invoice.
+  # Which of Tables 4, 5, 6A and 7 the invoice belongs to. A note follows its invoice.
   defp section(%Invoice{} = invoice) do
     cond do
       invoice.export_type in ["EXPORT_WITH_PAY", "EXPORT_WITHOUT_PAY"] ->
@@ -185,7 +260,7 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
 
   # ── Invoices ──────────────────────────────────────────────────────────────
 
-  # Exactly one of b2b, b2cl and b2cs takes the invoice; its lines always feed the HSN summary.
+  # Exactly one of b2b, b2cl, exp and b2cs takes the invoice; its lines always feed the HSN summary.
   defp absorb(%Invoice{} = invoice, sections) do
     section = section(invoice)
     lines = invoice |> lines() |> export_lines(invoice, section)
@@ -213,13 +288,6 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
 
   defp export_lines(lines, invoice, :exp) do
     Enum.map(lines, fn line ->
-      line =
-        if invoice.export_type == "EXPORT_WITHOUT_PAY" do
-          %{line | cgst: 0, sgst: 0, igst: 0}
-        else
-          line
-        end
-
       Enum.reduce(@amounts, line, fn key, acc ->
         Map.update!(acc, key, &export_amount(&1, invoice))
       end)
@@ -236,7 +304,7 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
   defp export_amount(amount, %Invoice{} = invoice) do
     amount
     |> Decimal.new()
-    |> Decimal.mult(invoice.exchange_rate || Decimal.new(1))
+    |> Decimal.mult(invoice.exchange_rate)
     |> Decimal.round(0)
     |> Decimal.to_integer()
   end

@@ -64,6 +64,35 @@ defmodule QuantumBilling.GSTNExporterTest do
   end
 
   describe "generate_gstr1_json/1" do
+    test "refuses inconsistent exports created through the invoice context" do
+      for {type, currency, rate} <- [
+            {"EXPORT_WITHOUT_PAY", "INR", "1"},
+            {"EXPORT_WITH_PAY", "USD", "1"}
+          ] do
+        assert {:ok, invoice} =
+                 QuantumBilling.Invoices.create_invoice(%{
+                   "invoice_date" => "2026-03-01",
+                   "client_name" => "Foreign buyer",
+                   "place_of_supply" => "Karnataka (29)",
+                   "export_type" => type,
+                   "currency" => currency,
+                   "exchange_rate" => rate,
+                   "items" => %{
+                     "0" => %{
+                       "description" => "Services",
+                       "quantity" => "1",
+                       "rate" => "1000",
+                       "tax_rate" => "18",
+                       "hsn_sac" => "998313"
+                     }
+                   }
+                 })
+
+        assert {:error, message} = GSTNExporter.generate_gstr1_json("032026")
+        assert message =~ invoice.invoice_number
+      end
+    end
+
     test "reports exports separately and converts foreign currency to INR" do
       export =
         invoice(%{
@@ -106,7 +135,7 @@ defmodule QuantumBilling.GSTNExporterTest do
           grand_total: 100_000
         })
 
-      item(export, %{amount: 100_000, rate: 100_000, tax_rate: 18})
+      item(export, %{amount: 100_000, rate: 100_000, tax_rate: 0})
       note(export, %{subtotal: 50_000, tax_total: 0, grand_total: 50_000})
 
       assert {:ok, json} = GSTNExporter.generate_gstr1_json("032026")
