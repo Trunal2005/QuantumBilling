@@ -878,7 +878,16 @@ defmodule QuantumBillingWeb.DocumentFormComponents do
         %{tax: 0, total: amount}
 
       summary.tax_regime != "vat" ->
-        tax = InvoiceItem.tax(item)
+        {cgst, sgst, igst} =
+          QuantumBilling.Tax.GST.line_heads(
+            item,
+            QuantumBilling.Invoices.Invoice.intra_state?(
+              summary.place_of_supply,
+              summary.company_state
+            )
+          )
+
+        tax = cgst + sgst + igst
         %{tax: tax, total: amount + tax}
 
       summary.reverse_charge or not is_integer(item.tax_rate_bp) ->

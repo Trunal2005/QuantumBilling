@@ -64,6 +64,23 @@ defmodule QuantumBilling.GSTNExporterTest do
   end
 
   describe "generate_gstr1_json/1" do
+    test "a full credit reverses historical unequal stored tax heads" do
+      old =
+        invoice(%{
+          client_gstin: nil,
+          taxable_value: 55_561,
+          cgst_amount: 5_000,
+          sgst_amount: 5_001,
+          grand_total: 65_562
+        })
+
+      item(old, %{rate: 55_561, amount: 55_561})
+      note(old, %{subtotal: 55_561, tax_total: 10_001, grand_total: 65_562})
+      assert {:ok, json} = GSTNExporter.generate_gstr1_json("032026")
+      assert json["b2cs"] == []
+      assert json["hsn"]["hsn_b2c"] == []
+    end
+
     test "constructs the GSTN structure for the period" do
       invoice = invoice(%{invoice_number: "INV-9904"})
       item(invoice, %{})

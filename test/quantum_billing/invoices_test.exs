@@ -167,14 +167,14 @@ defmodule QuantumBilling.InvoicesTest do
       assert invoice.cgst_amount + invoice.sgst_amount == 950_000
     end
 
-    test "splits an odd tax without losing a paisa" do
-      # 5% of ₹10.10 is 50.5 paise, rounded to 51 — halving twice would give 25 + 25.
+    test "rounds each intra-state half rate independently" do
       attrs = attrs(%{"items" => %{"0" => item(%{"rate" => "10.10", "tax_rate" => "5"})}})
 
       assert {:ok, invoice} = Invoices.create_invoice(attrs)
 
-      assert invoice.cgst_amount + invoice.sgst_amount == 51
-      assert invoice.grand_total == invoice.taxable_value + 51 + invoice.round_off
+      assert invoice.cgst_amount == 25
+      assert invoice.sgst_amount == 25
+      assert invoice.grand_total == invoice.taxable_value + 50 + invoice.round_off
     end
 
     test "a fractional quantity at a rate with paise is worked out to the paisa" do
