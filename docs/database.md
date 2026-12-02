@@ -86,7 +86,7 @@ Money is stored as integer **minor units** of the record's currency, using `bigi
 
 `invoice_items.quantity` and `invoices.total_quantity` use `numeric(15,3)`, supporting three decimal places. Under GST, `tax_rate` is an integer percentage slab. Under VAT, the line's rate is `tax_rate_bp` in **basis points** (750 is 7.5%) and `tax_rate` is 0. `exchange_rate` is PostgreSQL `numeric` and is not a money column.
 
-Line amounts and tax round half-up to one minor unit. Intra-state GST splits into CGST and SGST without losing an odd paisa. VAT is worked out once per rate group, on that group's taxable total, and each group is stored as a row of `invoices.tax_breakdown`. The grand total rounds half-up to a whole unit only when the invoice's `round_to_whole_units` is true; `round_off` stores the signed difference and is 0 otherwise. Totals are stored on the invoice when saved, preserving the amounts billed at that time.
+Line amounts and tax round half-up to one minor unit. Intra-state GST works out each line's CGST and SGST separately at half its rate, so they are always equal; `invoices.cgst_amount` and `sgst_amount` are the sums over the lines. VAT is worked out once per rate group, on that group's taxable total, and each group is stored as a row of `invoices.tax_breakdown`. The grand total rounds half-up to a whole unit only when the invoice's `round_to_whole_units` is true; `round_off` stores the signed difference and is 0 otherwise. Totals are stored on the invoice when saved, preserving the amounts billed at that time. Saving an invoice beyond Draft again keeps them unless a line or a field they are worked out from changes (`tax_regime`, `place_of_supply`, `company_state`, `reverse_charge`, `prices_include_tax`, `round_to_whole_units`, `currency`).
 
 Sources: [money rules](../lib/quantum_billing/money.ex), [Paise Ecto type](../lib/quantum_billing/money/paise.ex), [currencies](../lib/quantum_billing/currency.ex), [tax engine](../lib/quantum_billing/tax.ex), [money migration](../priv/repo/migrations/20261015112509_convert_money_to_paise.exs), [invoice calculations](../lib/quantum_billing/invoices/invoice.ex).
 
@@ -609,7 +609,7 @@ The images a business uploaded for its invoice designs (letterhead backgrounds, 
 
 | Columns | SQL type | Required/default |
 | --- | --- | --- |
-| `path` | `varchar(255)` | Required; unique; `/uploads/<hash>.<ext>` |
+| `path` | `varchar(255)` | Required; unique; new uploads use `/uploads/biz_<id>-<hash>.<ext>`. Legacy names without a business prefix remain readable and are retained on removal |
 | `kind` | `varchar(255)` | Required; `image`; `background` or `image` in the application |
 | `inserted_at` | timestamp | Required |
 

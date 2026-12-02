@@ -33,6 +33,7 @@ defmodule QuantumBilling.Backup do
   alias QuantumBilling.Settings.Organization
   alias QuantumBilling.TaxRates.TaxRate
   alias QuantumBilling.Templates.InvoiceTemplate
+  alias QuantumBilling.Uploads
 
   @version "3.4"
 
@@ -102,7 +103,8 @@ defmodule QuantumBilling.Backup do
 
   # deleted_at and public_token travel too: binned quotations stay in the Bin,
   # and a client's emailed link keeps working after a restore.
-  @quotation_fields ~w(id number quotation_date valid_until status place_of_supply currency
+  @quotation_fields ~w(id number quotation_date valid_until status revision accepted_revision
+                       accepted_total accepted_at place_of_supply currency
                        client_id client_name client_gstin client_pan client_billing_address
                        client_email client_state client_city client_pincode client_tax_number
                        company_name company_address company_gstin company_state
@@ -187,6 +189,12 @@ defmodule QuantumBilling.Backup do
     {:audit_logs, AuditLog, @audit_fields}
   ]
 
+  # Another business's upload, as it appears in a path or inside a saved design.
+  @business_upload ~r"/uploads/biz_[1-9][0-9]*-[0-9a-f]{32}\.(?:png|jpg|gif|webp)"
+
+  # Sections whose rows keep a design, which may show uploaded images.
+  @layout_sections ~w(templates invoices quotations)
+
   # Postgres allows at most 65,535 bind parameters per statement.
   @max_parameters 20_000
 
@@ -264,7 +272,8 @@ defmodule QuantumBilling.Backup do
   def restore_json(json_string) when is_binary(json_string) do
     with {:ok, data} <- decode(json_string),
          :ok <- check_version(data) do
-      data = data |> upgrade() |> keep_valid_assets() |> keep_valid_definitions()
+      data =
+        data |> upgrade() |> keep_valid_assets() |> keep_valid_definitions() |> adopt_uploads()
 
       # No timeout: a large restore is one long transaction.
       Repo.transaction(
@@ -341,6 +350,97 @@ defmodule QuantumBilling.Backup do
   end
 
   defp keep_valid_assets(data), do: data
+
+  # A backup made in another business points at that business's files, and it
+  # may delete them later. This business gets its own copy of each, made before
+  # the transaction (a copy left by a failed restore is removed by
+  # UploadSweepWorker). A file missing on this server keeps its path.
+  defp adopt_uploads(data) do
+    copies =
+      data
+      |> business_uploads()
+      |> Enum.uniq()
+      |> Enum.reduce(%{}, fn path, copies ->
+        case Uploads.adopt(path) do
+          {:ok, ^path} -> copies
+          {:ok, copy} -> Map.put(copies, path, copy)
+          :error -> copies
+        end
+      end)
+
+    if copies == %{}, do: data, else: point_at_copies(data, copies)
+  end
+
+  defp business_uploads(data) do
+    logo =
+      case data["organization"] do
+        %{"doc_logo_path" => path} when is_binary(path) -> Regex.scan(@business_upload, path)
+        _no_logo -> []
+      end
+
+    assets =
+      for %{"path" => path} when is_binary(path) <- rows(data, "design_assets"),
+          match <- Regex.scan(@business_upload, path),
+          do: match
+
+    designs =
+      for section <- @layout_sections,
+          %{"layout_xml" => xml} when is_binary(xml) <- rows(data, section),
+          match <- Regex.scan(@business_upload, xml),
+          do: match
+
+    Enum.map(logo ++ assets ++ designs, fn [path] -> path end)
+  end
+
+  defp point_at_copies(data, copies) do
+    swap = fn path -> Map.get(copies, path, path) end
+
+    data =
+      Map.update(data, "organization", nil, fn
+        %{"doc_logo_path" => path} = organization when is_binary(path) ->
+          Map.put(organization, "doc_logo_path", swap.(path))
+
+        other ->
+          other
+      end)
+
+    # Two businesses' copies of one image become one path, which is unique.
+    data =
+      update_rows(data, "design_assets", fn rows ->
+        rows
+        |> Enum.map(fn
+          %{"path" => path} = row when is_binary(path) -> Map.put(row, "path", swap.(path))
+          row -> row
+        end)
+        |> Enum.uniq_by(fn row -> row["path"] end)
+      end)
+
+    Enum.reduce(@layout_sections, data, fn section, data ->
+      update_rows(data, section, fn rows ->
+        Enum.map(rows, fn
+          %{"layout_xml" => xml} = row when is_binary(xml) ->
+            Map.put(row, "layout_xml", Regex.replace(@business_upload, xml, swap))
+
+          row ->
+            row
+        end)
+      end)
+    end)
+  end
+
+  defp rows(data, section) do
+    case data[section] do
+      rows when is_list(rows) -> rows
+      _absent_or_malformed -> []
+    end
+  end
+
+  defp update_rows(data, section, fun) do
+    case data[section] do
+      rows when is_list(rows) -> Map.put(data, section, fun.(rows))
+      _absent_or_malformed -> data
+    end
+  end
 
   # Field definitions skip their changeset on restore, so the shape is checked here.
   defp keep_valid_definitions(%{"field_definitions" => rows} = data) when is_list(rows) do
@@ -567,6 +667,13 @@ defmodule QuantumBilling.Backup do
     cast =
       for field <- fields, into: %{} do
         value = Map.get(row, Atom.to_string(field), Map.get(row, field))
+
+        value =
+          if schema == Quotation and field == :revision and
+               not Map.has_key?(row, "revision") and not Map.has_key?(row, :revision),
+             do: 1,
+             else: value
+
         value = if field == :custom_fields and is_nil(value), do: %{}, else: value
         # Files from before GST reverse charge have none of its tax: 0.
         value = if field in @reverse_charge_fields and is_nil(value), do: 0, else: value

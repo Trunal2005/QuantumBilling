@@ -11,6 +11,7 @@ defmodule QuantumBilling.Accounts do
   alias QuantumBilling.Accounts.{Invitation, SignInRequest, User, UserToken, UserNotifier}
   alias QuantumBilling.Businesses
   alias QuantumBilling.Businesses.{Business, Membership}
+  alias QuantumBilling.Calendars
 
   @doc "Gets a user by email."
   def get_user_by_email(email) when is_binary(email) do
@@ -235,25 +236,26 @@ defmodule QuantumBilling.Accounts do
           Repo.rollback(:not_a_member)
 
         %Membership{role: ^role} = membership ->
-          membership
+          {membership, []}
 
         %Membership{role: "owner"} = membership ->
           if count_owners(business) <= 1 do
             Repo.rollback(:last_owner)
           else
             case change_role(membership, role) do
-              {:ok, updated} -> updated
+              {:ok, updated} -> {updated, Calendars.disconnect_member(business, user.id)}
               {:error, changeset} -> Repo.rollback(changeset)
             end
           end
 
         membership ->
           case change_role(membership, role) do
-            {:ok, updated} -> updated
+            {:ok, updated} -> {updated, []}
             {:error, changeset} -> Repo.rollback(changeset)
           end
       end
     end)
+    |> revoke_calendar_grants()
   end
 
   defp change_role(membership, role) do
@@ -277,24 +279,27 @@ defmodule QuantumBilling.Accounts do
         nil ->
           Repo.rollback(:not_a_member)
 
-        %Membership{role: "owner"} = membership ->
-          if count_owners(business) <= 1 do
+        membership ->
+          if membership.role == "owner" and count_owners(business) <= 1 do
             Repo.rollback(:last_owner)
-          else
-            case Repo.delete(membership) do
-              {:ok, deleted} -> deleted
-              {:error, changeset} -> Repo.rollback(changeset)
-            end
           end
 
-        membership ->
           case Repo.delete(membership) do
-            {:ok, deleted} -> deleted
+            {:ok, deleted} -> {deleted, Calendars.disconnect_member(business, user.id)}
             {:error, changeset} -> Repo.rollback(changeset)
           end
       end
     end)
+    |> revoke_calendar_grants()
   end
+
+  # Google is told only after the membership change has committed.
+  defp revoke_calendar_grants({:ok, {membership, grants}}) do
+    Calendars.revoke_grants(grants)
+    {:ok, membership}
+  end
+
+  defp revoke_calendar_grants(error), do: error
 
   @doc "`business`'s pending and recent invitations, newest first."
   def list_invitations(%Business{id: business_id}) do

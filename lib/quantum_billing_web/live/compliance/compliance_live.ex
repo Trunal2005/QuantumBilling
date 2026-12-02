@@ -423,9 +423,10 @@ defmodule QuantumBillingWeb.ComplianceLive do
         />
       </div>
 
-      <%!-- Grid items-start so short task lists end right after the rows without a large blank area. --%>
-      <div class="mt-3 grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
-        <.card class="flex flex-col lg:col-span-2">
+      <%!-- On large screens the grid takes the rest of the page and both columns
+           stretch to its bottom; the task list scrolls inside its card. --%>
+      <div id="compliance-panels" class="mt-3 grid grid-cols-1 gap-3 lg:flex-1 lg:grid-cols-3">
+        <.card id="compliance-tasks" class="flex flex-col lg:col-span-2">
           <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <h2 class="text-sm font-semibold tracking-tight">Compliance Tasks</h2>
 
@@ -468,7 +469,12 @@ defmodule QuantumBillingWeb.ComplianceLive do
           </div>
 
           <%!-- Separate empty states: no data at all vs. a filter that excluded everything. --%>
-          <div :if={@obligations == [] and Scope.vat?(@current_scope)} id="vat-compliance-empty">
+          <%!-- my-auto centres an empty state in the card's spare height. --%>
+          <div
+            :if={@obligations == [] and Scope.vat?(@current_scope)}
+            id="vat-compliance-empty"
+            class="lg:my-auto"
+          >
             <.empty_state
               icon="hero-shield-check"
               title="No tasks yet"
@@ -477,12 +483,14 @@ defmodule QuantumBillingWeb.ComplianceLive do
           </div>
           <.empty_state
             :if={@obligations == [] and not Scope.vat?(@current_scope)}
+            class="lg:my-auto"
             icon="hero-shield-check"
             title="No GST registration on file"
             description="Add your GSTIN under Settings › Organization and the filing calendar for your registration will be tracked here. You can add your own tasks and reminders at any time."
           />
           <.empty_state
             :if={@obligations != [] and @rows == []}
+            class="lg:my-auto"
             icon="hero-shield-check"
             title="Nothing matches these filters"
             description={
@@ -491,8 +499,13 @@ defmodule QuantumBillingWeb.ComplianceLive do
                 else: "Try another category or status."
             }
           />
-          <%!-- Table wrapper with max height scroll rather than forcing a 26rem empty min-height --%>
-          <div :if={@rows != []} class="mt-4 max-h-[32rem] overflow-y-auto overflow-x-auto">
+          <%!-- Up to 32rem, then scrolls. On large screens it takes the card's spare
+               height instead; basis-0 keeps a long list from making the page taller. --%>
+          <div
+            :if={@rows != []}
+            id="compliance-tasks-table"
+            class="mt-4 max-h-128 overflow-y-auto overflow-x-auto lg:max-h-none lg:min-h-64 lg:grow lg:basis-0"
+          >
             <table class="w-full">
               <thead class="sticky top-0 z-10 bg-base-100">
                 <tr class={[
@@ -715,10 +728,11 @@ defmodule QuantumBillingWeb.ComplianceLive do
             />
           </.card>
 
-          <.card id="filing-calendar" class="flex-1">
+          <.card id="filing-calendar" class="flex flex-1 flex-col">
             <h2 class="mb-2.5 text-sm font-semibold tracking-tight">Compliance Calendar</h2>
 
             <.month_calendar
+              class="flex-1"
               weeks={@weeks}
               year={@calendar_year}
               month={@calendar_month}

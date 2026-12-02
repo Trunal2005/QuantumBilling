@@ -64,6 +64,8 @@ Registration accepts the first account on an empty installation; subsequent regi
 
 Authentication features include password sign-in, email confirmation, emailed sign-in links, forgotten-password reset, password and email changes, optional remembered sessions, and TOTP two-factor authentication with recovery codes. The first account on a new installation starts unconfirmed; its confirmation email completes activation. An account created from an invitation is confirmed at sign-up, because the invitation link already proved the address, and can sign in straight away. Demo account provisioning is described separately in [Getting started](getting-started.md), without publishing a shared password in this guide.
 
+Cancel on the two-factor setup screen discards a pending enrolment. To turn off active two-factor authentication, use **Turn off** after a recent sign-in. That action sends a security alert email.
+
 ### First sign-in
 
 Each account sees a short onboarding flow at `/onboarding` once, on its next sign-in: a welcome screen, the person's name, job title, phone and bio (prefilled from the account), the organisation's name, contact email, phone, GSTIN and state (owners only; staff see their business read-only), and a closing screen. Any step can be skipped; finishing or skipping records the account as onboarded and the flow does not return.
@@ -74,7 +76,7 @@ Settings are divided into independently saved sections. A change in one section 
 
 | Section | Business information maintained |
 | --- | --- |
-| Company profile | Read-only summary of the business: logo, names, GSTIN/PAN/state, address and contacts, financial year, currency and team size, with links to the sections that edit them. `/settings` opens here. |
+| Company profile | Choose **Add logo** or **Change logo** to upload a company image. It saves automatically. The profile also shows names, GSTIN/PAN/state, address and contacts, financial year, currency and team size, with links to edit them. `/settings` opens here. |
 | General | Company/trade name, address, city, PIN, phone, contact email, GSTIN, PAN, state, currency, financial year, time zone, and date format. |
 | Invoice | Number prefix, next number, number padding, default due days, default terms, and the bank details (account name, bank, account number, IFSC, branch) printed by a design's Payment details block. |
 | E-Way Bill | Default transport mode, transporter identifier, value threshold, and an auto-generate preference. Hidden for a VAT business. |
@@ -197,13 +199,18 @@ The selected design's layout XML is also copied to the invoice. A Draft can refr
 Money is held as integer minor units of the invoice currency (paise for INR, fils for AED and KWD, pence for GBP), while the forms accept whole units with up to the currency's decimals: two, or three for KWD, BHD and OMR. A GST invoice is calculated in these steps:
 
 1. Calculate each line as quantity × rate and round half-up to the nearest paisa.
-2. Calculate each line's GST at its own percentage, again rounding half-up to a paisa.
-3. Add line amounts to get taxable value and add line GST to get total GST.
-4. Compare company state with place of supply. Matching states split tax into CGST and SGST; otherwise the full tax is IGST. If the tax total contains an odd paisa, SGST receives the remaining paisa after integer division for CGST.
-5. Keep cess at zero in the current implementation.
-6. Round the payable total to the nearest whole rupee, half-up, and store the difference in `round_off`.
+2. Compare company state with place of supply. When they match, work out each line's CGST and SGST separately at half its GST percentage, each rounded half-up to a paisa, so the two are always equal. Otherwise the line's tax is IGST at its full percentage, rounded half-up to a paisa.
+3. Add line amounts to get taxable value, and add each tax head across the lines.
+4. Keep cess at zero in the current implementation.
+5. Round the payable total to the nearest whole rupee, half-up, and store the difference in `round_off`.
 
-For example, 2.5 units at ₹99.99 produce ₹249.98 before tax. At 18%, GST is ₹45.00. For a matching company state and place of supply, this becomes ₹22.50 CGST and ₹22.50 SGST. The pre-rounding amount is ₹294.98; `round_off` is ₹0.02 and the payable grand total is ₹295.00.
+For example, 2.5 units at ₹99.99 produce ₹249.98 before tax. For a matching company state and place of supply, 9% of that is ₹22.4982, so CGST and SGST are ₹22.50 each. The pre-rounding amount is ₹294.98; `round_off` is ₹0.02 and the payable grand total is ₹295.00.
+
+Because each half is rounded on its own, a line's tax within the state can differ by a paisa from the same line's IGST: ₹555.61 at 18% is ₹50.00 CGST + ₹50.00 SGST, but ₹100.01 IGST.
+
+An issued invoice keeps the totals it was saved with. Saving it again works them out afresh only when a line changes, or something the tax depends on: the tax regime, place of supply, company state, reverse charge, prices including tax, rounding to whole units, or currency. A Draft is worked out afresh on every save.
+
+Invoices saved before each half was rounded on its own halved the total tax instead, so a head can differ from its lines by up to a paisa a line. The e-invoice and GSTR-1 put that difference on the last line, so the lines add up to what the invoice records. A bigger difference is not rounding: GSTR-1 reports each line as it works out, and the e-invoice export and IRN request refuse the invoice and say so.
 
 ### Reverse charge under GST
 
@@ -312,11 +319,13 @@ Successful reconciliation saves the payment reference, updates open screens, rec
 
 E-invoice registration is part of India GST. A VAT business has no e-invoice actions, and an invoice raised under VAT is refused even if the business later switches back to GST. The API answers `409 gst_only`.
 
+Only an invoice whose client has a GSTIN can be registered. A domestic B2C supply needs no IRN, so its invoice has no Generate IRN action, and the API, the XML download and the worker refuse it. Exports do need an IRN, but export e-invoicing (supply types EXPWP and EXPWOP, the `URP` buyer and export details) is not supported yet, so an export without a client GSTIN is refused with a message saying so. The API answers both with `409 einvoice_not_applicable`.
+
 Requesting an e-invoice queues an Oban job and immediately shows Pending E-Invoice. The worker is designed to validate the invoice and then request an IRN. Success stores the IRN, acknowledgement number/date, signed QR payload, and signed invoice data; failure records E-Invoice Failed and is eligible for worker retry. The job carries the invoice's business, so it reads that business's IRP credentials and updates the invoice in its own books.
 
 The IRP client defaults to sandbox mode (`IRP_SANDBOX=true`) and also simulates a response when required environment credentials are absent. Simulated IRNs and signed payload strings are local test artifacts. Each invoice records which mode produced its IRN (`irn_mode`): a demo IRN is shown in an amber "Demo IRN – not registered with the IRP" panel instead of the verified one, its QR is captioned as not verifiable, and the GSTR-1 export leaves it out. The live client uses environment credentials; saving IRP-related settings alone does not fully configure that live path.
 
-The XML download is a separate operation. It exports invoice data using e-invoice vocabulary after validation; it does not issue an IRN, sign a QR code, or change the invoice status. Its validation can reject an invoice accepted by the ordinary editor, including unsupported document types or missing required seller, buyer, or item details.
+The XML download is a separate operation. It exports invoice data using e-invoice vocabulary after validation; it does not issue an IRN, sign a QR code, or change the invoice status. Its validation can reject an invoice accepted by the ordinary editor, including unsupported document types, missing required seller, buyer, or item details, or line tax that does not add up to the invoice's CGST, SGST and IGST.
 
 ## 9. Goods movement and e-way bills
 
@@ -422,7 +431,7 @@ Marking a return filed is a record kept in this application, not a check against
 
 Owners and staff can add their own tasks and reminders to the page. These are stored, can be edited, completed and deleted, and post one notification when their reminder falls due, whatever the filing-reminder setting says. Calculated GST obligations cannot be edited or deleted; marking them filed is the only change they take.
 
-Owners can send tasks and deadlines to Google Calendar or a CalDAV server, or publish a private feed URL that any calendar app can subscribe to. This is one way: changes made in the calendar do not come back, and disconnecting leaves events already sent in place. The feed URL works without signing in, so treat it like a password and regenerate it if it leaks.
+Owners can send tasks and deadlines to Google Calendar or a CalDAV server, or publish a private feed URL that any calendar app can subscribe to. This is one way: changes made in the calendar do not come back, and disconnecting leaves events already sent in place. Removing or demoting the owner who connected Google Calendar or CalDAV disconnects their calendar from that business, and Google is asked to revoke the access it granted. A sync already running stops before its next request to the calendar. The feed URL works without signing in, so treat it like a password and regenerate it if it leaks. If the owner who created the feed URL is removed or demoted, the link keeps working but Settings › Integrations asks the remaining owners to create a new one.
 
 The HSN finder is for India GST rates and is hidden for a VAT business. It searches a compiled, curated set of goods/service codes by keyword or code prefix and displays its stored rates, category, effective date, and source label. It is not a live government master lookup, and a missing result does not establish that a code does not exist. Application format validation and reference data should be reviewed against the requirements applicable to the actual transaction.
 
@@ -456,7 +465,7 @@ Restoration can fail when a business identity was reused: another client may now
 
 Backup export writes versioned JSON (version 3.4) containing organization data with the tax regime and quotation validity, custom field definitions, VAT rates, clients, templates, quotations/items, invoices/items (with the quotation each was converted from), e-way bills with their Part-B history and validity extensions, recurring profiles, notes, compliance tasks, returns marked filed, and audit entries, with each record's custom field values. It retains Bin state and stored document values. Older backup files still restore; their records come back as GST with no custom field values, and a file from before 3.3 restores with no quotations. A restored quotation keeps its number, Bin state and client link, so a link already emailed keeps working. A restored invoice keeps its creation time, which a Saudi invoice's QR code carries. A file from before Saudi QR support gives its VAT invoices the business's VAT country, as the upgrade did. Restore replaces those business records in a transaction and resynchronizes identifiers; it is a replacement operation, not a merge or import of a few customers.
 
-Credential values are omitted from the backup file. Accounts, authentication sessions, and two-factor enrollment are not exported/restored. Notifications, mail/webhook ledgers, Oban jobs, and logo file bytes are also outside the business JSON. Preserve the deployment database and upload storage separately when a complete installation recovery is required. Reconfigure credentials and verify logo availability after moving data to a new environment.
+Credential values are omitted from the backup file. Accounts, authentication sessions, and two-factor enrollment are not exported/restored. Notifications, mail/webhook ledgers, Oban jobs, and logo file bytes are also outside the business JSON. Preserve the deployment database and upload storage separately when a complete installation recovery is required. Restoring a backup into a different business copies the images it names under that business, so deleting them in the original business does not break the restored one; an image file already gone is left as a broken path. Images no business uses are deleted weekly, so an old backup can name images that no longer exist. Reconfigure credentials and verify logo availability after moving data to a new environment.
 
 The backup download route requires an owner. The current restore handler is on the authenticated Settings page and has not been given the same explicit owner check; do not describe restoration as consistently owner-only until that is addressed in application code. Restore's raw SQL qualifies the current business schema when resynchronizing identifiers.
 

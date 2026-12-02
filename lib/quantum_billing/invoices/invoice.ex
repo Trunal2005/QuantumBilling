@@ -200,7 +200,7 @@ defmodule QuantumBilling.Invoices.Invoice do
     |> validate_due_date()
     |> CustomFields.cast("invoice", attrs)
     |> validate_has_items()
-    |> recalculate()
+    |> recalculate_unless_issued()
     # Backstop for the numbering transaction: a clash becomes a changeset error.
     |> unique_constraint(:invoice_number,
       message: "has already been used — check the numbering series in Settings"
@@ -359,6 +359,22 @@ defmodule QuantumBilling.Invoices.Invoice do
       _present -> changeset
     end
   end
+
+  # Everything the totals are worked out from (see tax_context/1).
+  @totals_inputs ~w(items tax_regime place_of_supply company_state reverse_charge
+                    prices_include_tax round_to_whole_units currency)a
+
+  # An issued invoice keeps the totals it was issued with until something they
+  # are worked out from changes. Re-saving it for its notes or due date must
+  # not move its tax by a paisa under a newer rounding rule.
+  defp recalculate_unless_issued(%Ecto.Changeset{data: %__MODULE__{id: id, status: status}} = cs)
+       when not is_nil(id) and status != "Draft" do
+    if Enum.any?(@totals_inputs, &Map.has_key?(cs.changes, &1)),
+      do: recalculate(cs),
+      else: cs
+  end
+
+  defp recalculate_unless_issued(changeset), do: recalculate(changeset)
 
   @doc "Writes the computed totals onto the changeset. The form calls it for the live summary."
   def recalculate(changeset) do

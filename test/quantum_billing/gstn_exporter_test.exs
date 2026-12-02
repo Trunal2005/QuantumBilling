@@ -150,6 +150,66 @@ defmodule QuantumBilling.GSTNExporterTest do
       assert json["b2cl"] == []
     end
 
+    test "a full credit reverses historical unequal stored tax heads" do
+      old =
+        invoice(%{
+          client_gstin: nil,
+          taxable_value: 55_561,
+          cgst_amount: 5_000,
+          sgst_amount: 5_001,
+          grand_total: 65_562
+        })
+
+      item(old, %{rate: 55_561, amount: 55_561})
+      note(old, %{subtotal: 55_561, tax_total: 10_001, grand_total: 65_562})
+      assert {:ok, json} = GSTNExporter.generate_gstr1_json("032026")
+      assert json["b2cs"] == []
+      assert json["hsn"]["hsn_b2c"] == []
+    end
+
+    # Three lines of 555.61 at 18%, each with its own HSN row. Halving each
+    # line's 100.01 gave 50.00 and 50.01, and the last row took the rest.
+    test "every line's CGST and SGST are equal halves" do
+      invoice =
+        invoice(%{
+          taxable_value: 166_683,
+          cgst_amount: 15_000,
+          sgst_amount: 15_000,
+          grand_total: 196_700
+        })
+
+      for {hsn, position} <- [{"998311", 0}, {"998312", 1}, {"998313", 2}] do
+        item(invoice, %{hsn_sac: hsn, rate: 55_561, amount: 55_561, position: position})
+      end
+
+      assert {:ok, json} = GSTNExporter.generate_gstr1_json("032026")
+
+      rows = json["hsn"]["hsn_b2b"]
+      assert length(rows) == 3
+      assert Enum.all?(rows, &(&1["camt"] == 50.0 and &1["samt"] == 50.0))
+    end
+
+    # Not rounding, so not settled on the last row: that would make its
+    # CGST -400.00 and hide the gap.
+    test "keeps each row's own heads when the invoice's tax does not match its lines" do
+      invoice =
+        invoice(%{
+          taxable_value: 2_000_000,
+          cgst_amount: 50_000,
+          sgst_amount: 180_000,
+          grand_total: 2_230_000
+        })
+
+      item(invoice, %{hsn_sac: "998311", position: 0})
+      item(invoice, %{hsn_sac: "998312", position: 1})
+
+      assert {:ok, json} = GSTNExporter.generate_gstr1_json("032026")
+
+      rows = json["hsn"]["hsn_b2b"]
+      assert Enum.map(rows, & &1["camt"]) == [900.0, 900.0]
+      assert Enum.map(rows, & &1["samt"]) == [900.0, 900.0]
+    end
+
     test "constructs the GSTN structure for the period" do
       invoice = invoice(%{invoice_number: "INV-9904"})
       item(invoice, %{})

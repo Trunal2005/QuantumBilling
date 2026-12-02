@@ -462,7 +462,9 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
         do: {note.subtotal || note.grand_total || 0, note.rc_tax_amount || 0},
         else: note_amounts(note, whole.taxable, whole_tax)
 
-    {cgst, sgst, igst} = split_tax(tax, Invoice.intra_state?(invoice))
+    cgst = scale(whole.cgst, tax, whole_tax)
+    sgst = if whole.igst == 0, do: tax - cgst, else: 0
+    igst = if whole.igst == 0, do: 0, else: tax - cgst
 
     base
     |> Enum.map(fn line ->
@@ -656,14 +658,12 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
   # ── Line amounts ──────────────────────────────────────────────────────────
 
   # One map per invoice line, with its tax split into the heads. The single
-  # source for every table, so they cannot disagree.
+  # source for every table, so they cannot disagree. The heads are settled to
+  # the invoice's stored tax, as the e-invoice's are.
   defp lines(%Invoice{items: [_ | _] = items} = invoice) do
-    intra? = Invoice.intra_state?(invoice)
-
     items
-    |> Enum.map(fn item ->
-      {cgst, sgst, igst} = split_tax(InvoiceItem.tax(item), intra?)
-
+    |> Enum.zip(QuantumBilling.Tax.GST.invoice_line_heads(invoice, Invoice.intra_state?(invoice)))
+    |> Enum.map(fn {item, {cgst, sgst, igst}} ->
       %{
         hsn: presence(item.hsn_sac) || @fallback_hsn,
         rate: item.tax_rate || 0,
@@ -676,7 +676,6 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
         igst: igst
       }
     end)
-    |> settle_to_invoice(invoice)
   end
 
   # An invoice without line items: one line from its stored totals.
@@ -700,23 +699,6 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
         igst: igst
       }
     ]
-  end
-
-  # The invoice halves CGST/SGST on its total tax, the lines on their own, so
-  # they can differ by a paisa a line. The last line takes that difference so
-  # the heads match the invoice. A bigger gap is not rounding and is left alone.
-  defp settle_to_invoice(lines, invoice) do
-    Enum.reduce(
-      [cgst: head(invoice, :cgst), sgst: head(invoice, :sgst), igst: head(invoice, :igst)],
-      lines,
-      fn {key, stored}, lines ->
-        diff = (stored || 0) - Enum.sum(Enum.map(lines, &Map.fetch!(&1, key)))
-
-        if diff != 0 and abs(diff) <= length(lines),
-          do: List.update_at(lines, -1, &Map.update!(&1, key, fn value -> value + diff end)),
-          else: lines
-      end
-    )
   end
 
   defp rate_lines(lines, heads) do
@@ -768,13 +750,6 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
   # reverse-charge invoice the tax the recipient pays (rchrg "Y").
   defp head(%Invoice{} = invoice, head),
     do: QuantumBilling.EInvoice.Payload.reported_tax(invoice, head)
-
-  defp split_tax(tax, true) do
-    half = div(tax, 2)
-    {half, tax - half, 0}
-  end
-
-  defp split_tax(tax, false), do: {0, 0, tax}
 
   # ── Shared shaping ────────────────────────────────────────────────────────
 

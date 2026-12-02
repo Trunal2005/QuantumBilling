@@ -128,6 +128,14 @@ defmodule QuantumBillingWeb.CalendarComponents do
           >
             Active
           </p>
+          <p
+            :if={@connections["feed"] && @connections["feed"].last_error && !@new_feed_url}
+            id="feed-warning"
+            class="mt-2 flex items-start gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400"
+          >
+            <.icon name="hero-exclamation-triangle" class="mt-px size-4 shrink-0" />
+            {@connections["feed"].last_error}
+          </p>
           <div class="mt-auto flex flex-wrap gap-2 pt-3">
             <%= if @connections["feed"] do %>
               <button
@@ -175,6 +183,9 @@ defmodule QuantumBillingWeb.CalendarComponents do
 
   defp connection_status(assigns) do
     ~H"""
+    <p :if={@connection.connected_by} class="mt-3 text-xs text-base-content/70">
+      Connected by {@connection.connected_by.username || @connection.connected_by.email}
+    </p>
     <p
       :if={@connection.last_error}
       id={"calendar-error-#{@connection.provider}"}

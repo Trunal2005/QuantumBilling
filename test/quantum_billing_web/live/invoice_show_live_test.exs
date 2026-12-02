@@ -180,6 +180,27 @@ defmodule QuantumBillingWeb.InvoiceShowLiveTest do
   end
 
   describe "the actions drawer" do
+    test "hides the IRN action for a domestic consumer", %{conn: conn} do
+      invoice = create_invoice(%{"client_gstin" => nil})
+      {:ok, view, _} = live(conn, ~p"/invoices/#{invoice.id}")
+      refute has_element?(view, "#drawer-generate-irn")
+    end
+
+    # A tab opened before the action was hidden can still send the event.
+    test "a stale IRN request for a domestic consumer says why it was refused", %{conn: conn} do
+      invoice = create_invoice(%{"client_gstin" => nil})
+      {:ok, view, _} = live(conn, ~p"/invoices/#{invoice.id}")
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          render_hook(view, "generate_einvoice", %{})
+        end)
+
+      assert has_element?(view, "#flash-error", "not applicable to domestic B2C")
+      refute log =~ "unexpected error"
+      assert Invoices.get_invoice!(invoice.id).status == invoice.status
+    end
+
     test "holds the status and every action, behind one header button", %{conn: conn} do
       invoice = create_invoice()
 

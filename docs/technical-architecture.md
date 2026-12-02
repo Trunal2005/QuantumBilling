@@ -206,6 +206,7 @@ Oban stores work in PostgreSQL. Queue concurrency is configured in [`config/conf
 | `WebhookDispatchWorker` | `webhooks` / 6 | Posts outgoing business events with a 10-second receive timeout, validates destination, disables redirects and retries temporary failures. |
 | `AuditPruneWorker` | `maintenance` / 3 | Deletes audit and operational ledger records in batches of 5,000. Audit retention uses settings; mail/webhook/read-notification retention is 90 days. |
 | `ComplianceReminderWorker` | `maintenance` / 3 | Creates deduplicated deadline notifications using the enabled flag and lead-day setting. |
+| `UploadSweepWorker` | `maintenance` / 3 | Deletes uploaded images that no business uses: not a logo, a recorded design asset, or an image in a template, invoice or quotation design. It reads every business, archived ones included, before deleting anything, and keeps files written in the last 24 hours. |
 
 Cron is inserted by the Oban leader. Schedules in the source are UTC; the corresponding India times are shown for operators:
 
@@ -214,8 +215,9 @@ Cron is inserted by the Oban leader. Schedules in the source are UTC; the corres
 | Recurring invoice sweep | `30 1 * * *` | 01:30 daily | 07:00 daily |
 | Audit/ledger retention | `0 2 * * *` | 02:00 daily | 07:30 daily |
 | Compliance reminders | `30 2 * * *` | 02:30 daily | 08:00 daily |
+| Unused upload sweep | `0 4 * * 0` | 04:00 Sunday | 09:30 Sunday |
 
-Other plugins prune completed jobs after seven days, rescue jobs left executing for 30 minutes, and reindex Oban weekly. Tests use Oban inline mode. The three cron entries are sweeps: Oban inserts each with no business, and the worker queues one copy per active business, so a failure in one business is retried without repeating the others. The recurring sweep then fans out again, one job per due profile, each carrying the same business.
+Other plugins prune completed jobs after seven days, rescue jobs left executing for 30 minutes, and reindex Oban weekly. Tests use Oban inline mode. The first three cron entries are sweeps: Oban inserts each with no business, and the worker queues one copy per active business, so a failure in one business is retried without repeating the others. The recurring sweep then fans out again, one job per due profile, each carrying the same business. The upload sweep is one job for the whole installation, because every business stores its images in the same directory.
 
 ## Documents, files and exports
 

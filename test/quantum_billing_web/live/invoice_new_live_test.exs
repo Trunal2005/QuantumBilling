@@ -520,6 +520,23 @@ defmodule QuantumBillingWeb.InvoiceNewLiveTest do
       # Updated in place, not deleted and re-created.
       assert Enum.map(Enum.take(items, 2), & &1.id) == Enum.map(invoice.items, & &1.id)
     end
+
+    # Saved before each half was rounded on its own: 50.00 + 50.01, rounded
+    # up by 0.38. The form sends every field and line back.
+    test "re-saving a sent invoice unchanged keeps the tax it was issued with", %{conn: conn} do
+      {:ok, invoice} =
+        Invoices.create_invoice(valid_params(%{"items" => %{"0" => line("Odd", "555.61", 0)}}))
+
+      QuantumBilling.Repo.update!(
+        Ecto.Changeset.change(invoice, status: "Sent", sgst_amount: 5_001, round_off: 38)
+      )
+
+      {:ok, view, _html} = live(conn, ~p"/invoices/#{invoice.id}/edit")
+      view |> form("#invoice-form") |> render_submit()
+
+      saved = Invoices.get_invoice!(invoice.id)
+      assert {saved.cgst_amount, saved.sgst_amount, saved.round_off} == {5_000, 5_001, 38}
+    end
   end
 
   describe "client autofill" do

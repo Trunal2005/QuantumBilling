@@ -34,7 +34,7 @@ defmodule QuantumBillingWeb.InvoiceDoc.DesignBlocksTest do
     File.write!(source, @png <> :crypto.strong_rand_bytes(8))
     {:ok, path} = Uploads.store(source, "image/png")
     File.rm(source)
-    on_exit(fn -> Uploads.delete(path) end)
+    QuantumBilling.DataCase.remove_upload_on_exit(path)
     path
   end
 

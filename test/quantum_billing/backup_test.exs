@@ -149,7 +149,19 @@ defmodule QuantumBilling.BackupTest do
       assert length(data["quotation_items"]) == 3
       refute Enum.any?(data["quotations"], &Map.has_key?(&1, "user_id"))
 
+      exported_accepted = Enum.find(data["quotations"], &(&1["id"] == accepted.id))
+      assert exported_accepted["revision"] == accepted.revision
+      assert exported_accepted["accepted_revision"] == accepted.accepted_revision
+      assert exported_accepted["accepted_total"] == accepted.accepted_total
+      assert exported_accepted["accepted_at"]
+
       assert {:ok, %{quotations: 3, quotation_items: 3}} = Backup.restore_json(json)
+
+      restored_accepted = QuantumBilling.Quotations.get_quotation(accepted.id)
+      assert restored_accepted.revision == accepted.revision
+      assert restored_accepted.accepted_revision == accepted.accepted_revision
+      assert restored_accepted.accepted_total == accepted.accepted_total
+      assert restored_accepted.accepted_at == accepted.accepted_at
 
       restored = QuantumBilling.Quotations.get_quotation_by_token(open.public_token)
       assert restored.id == open.id
@@ -161,6 +173,24 @@ defmodule QuantumBilling.BackupTest do
       # Sequences moved past the restored ids.
       fresh = QuantumBilling.QuotationsFixtures.quotation_fixture(scope)
       assert fresh.id > binned.id
+    end
+
+    test "restores legacy quotation rows without revision metadata", %{scope: scope} do
+      open = QuantumBilling.QuotationsFixtures.quotation_fixture(scope)
+      accepted = QuantumBilling.QuotationsFixtures.accepted_quotation_fixture(scope)
+
+      legacy_data =
+        Backup.export_json()
+        |> Jason.decode!()
+        |> Map.update!("quotations", fn rows ->
+          Enum.map(rows, fn row ->
+            Map.drop(row, ["revision", "accepted_revision", "accepted_total", "accepted_at"])
+          end)
+        end)
+
+      assert {:ok, %{quotations: 2}} = Backup.restore_json(Jason.encode!(legacy_data))
+      assert QuantumBilling.Quotations.get_quotation(open.id).revision == 1
+      assert QuantumBilling.Quotations.get_quotation(accepted.id).revision == 1
     end
 
     test "brings back e-way bill extensions and transport documents" do
@@ -259,6 +289,114 @@ defmodule QuantumBilling.BackupTest do
 
       assert {:ok, %{design_assets: 1}} = Backup.restore_json(Jason.encode!(data))
       assert QuantumBilling.DesignAssets.recorded?(@asset)
+    end
+  end
+
+  describe "images uploaded in another business" do
+    @png Base.decode64!(
+           "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+         )
+
+    # Unique bytes, so this test's file is its own.
+    defp store_image do
+      source = Path.join(System.tmp_dir!(), "backup-#{System.unique_integer([:positive])}.png")
+      File.write!(source, @png <> :crypto.strong_rand_bytes(8))
+      {:ok, path} = QuantumBilling.Uploads.store(source, "image/png")
+      File.rm(source)
+      remove_upload_on_exit(path)
+      path
+    end
+
+    test "are copied for the business they are restored into" do
+      alias QuantumBilling.DesignAssets
+      alias QuantumBilling.Uploads
+      alias QuantumBillingWeb.InvoiceDoc.Layout
+
+      logo = store_image()
+      letterhead = store_image()
+
+      {:ok, _} =
+        Settings.update_section(
+          Settings.get_organization(),
+          %{"doc_logo_path" => logo},
+          :customization
+        )
+
+      :ok = DesignAssets.record(letterhead, "background")
+      template = Templates.ensure_default()
+
+      xml =
+        template
+        |> Templates.document_of()
+        |> Layout.put_background(letterhead)
+        |> Layout.to_xml()
+
+      template |> Ecto.Changeset.change(layout_xml: xml) |> Repo.update!()
+
+      json = Backup.export_json()
+
+      {:ok, other} =
+        QuantumBilling.Businesses.create(QuantumBilling.AccountsFixtures.owner_fixture(), %{
+          name: "Restored Firm"
+        })
+
+      {restored_logo, restored_letterhead} =
+        Repo.with_business(other, fn ->
+          assert {:ok, _counts} = Backup.restore_json(json)
+
+          restored_logo = Settings.get_organization().doc_logo_path
+          [%{path: restored_letterhead}] = Repo.all(DesignAssets.DesignAsset)
+          Enum.each([restored_logo, restored_letterhead], &remove_upload_on_exit/1)
+
+          for path <- [restored_logo, restored_letterhead] do
+            assert String.starts_with?(path, "/uploads/#{other.schema}-")
+          end
+
+          assert DesignAssets.owned?(restored_logo)
+          assert DesignAssets.owned?(restored_letterhead)
+
+          layouts =
+            Repo.all(from t in QuantumBilling.Templates.InvoiceTemplate, select: t.layout_xml)
+
+          assert Enum.any?(layouts, &(&1 =~ restored_letterhead))
+          refute Enum.any?(layouts, &(&1 =~ letterhead))
+
+          {restored_logo, restored_letterhead}
+        end)
+
+      # The first business removing its images leaves the restored business's.
+      assert :ok = Uploads.delete(logo)
+      assert :ok = Uploads.delete(letterhead)
+
+      for path <- [restored_logo, restored_letterhead] do
+        assert {:ok, _file, "image/png"} = Uploads.locate(Path.basename(path))
+      end
+    end
+
+    test "restored into the same business keep their paths" do
+      logo = store_image()
+
+      {:ok, _} =
+        Settings.update_section(
+          Settings.get_organization(),
+          %{"doc_logo_path" => logo},
+          :customization
+        )
+
+      assert {:ok, _counts} = Backup.restore_json(Backup.export_json())
+      assert Settings.get_organization().doc_logo_path == logo
+    end
+
+    test "missing on this server keep their paths" do
+      missing = "/uploads/biz_999-#{String.duplicate("ef", 16)}.png"
+
+      data =
+        Backup.export_json()
+        |> Jason.decode!()
+        |> Map.put("organization", %{"doc_logo_path" => missing})
+
+      assert {:ok, _counts} = Backup.restore_json(Jason.encode!(data))
+      assert Settings.get_organization().doc_logo_path == missing
     end
   end
 

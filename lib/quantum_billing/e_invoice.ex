@@ -100,6 +100,23 @@ defmodule QuantumBilling.EInvoice do
     }
   end
 
+  @doc "Whether the buyer is registered for domestic e-invoicing."
+  def eligible?(%Invoice{} = invoice), do: present?(invoice.client_gstin)
+
+  @doc """
+  Why an invoice that is not `eligible?/1` gets no IRN. A domestic B2C supply
+  needs none; an export does, but export e-invoicing is not supported yet.
+  """
+  def not_applicable_message(%Invoice{} = invoice) do
+    if export?(invoice),
+      do: "E-invoicing for exports is not supported yet.",
+      else: "E-invoicing is not applicable to domestic B2C supplies."
+  end
+
+  # The form marks an export by its type; the API can also set export_type.
+  defp export?(%Invoice{invoice_type: "Export Invoice"}), do: true
+  defp export?(%Invoice{export_type: type}), do: present?(type) and type != "DOMESTIC"
+
   # The IRP takes rupees and quantities as JSON numbers; amounts are stored in paise.
   defp rupees(nil), do: 0
   defp rupees(paise) when is_integer(paise), do: paise / 100
@@ -128,11 +145,13 @@ defmodule QuantumBilling.EInvoice do
     problems =
       [
         status(invoice),
+        unless(eligible?(invoice), do: not_applicable_message(invoice)),
         document_type(invoice),
         seller(organization),
         buyer(invoice),
         place_of_supply(invoice),
-        items(invoice)
+        items(invoice),
+        line_tax(invoice)
       ]
       |> List.flatten()
       |> Enum.reject(&is_nil/1)
@@ -219,6 +238,19 @@ defmodule QuantumBilling.EInvoice do
   end
 
   defp items(_invoice), do: "This invoice has no line items."
+
+  # The lines must add up to the invoice. A rounding paisa a line is settled
+  # on the last line; a bigger gap is not rounding, so it is reported, not hidden.
+  defp line_tax(%Invoice{items: [_ | _]} = invoice) do
+    lines = Tax.GST.invoice_line_heads(invoice, Invoice.intra_state?(invoice))
+
+    if Tax.GST.sum_heads(lines) != Tax.GST.stored_heads(invoice) do
+      "The tax on this invoice's lines does not add up to the CGST, SGST and IGST " <>
+        "it records. Edit the invoice and check its lines."
+    end
+  end
+
+  defp line_tax(_invoice), do: nil
 
   defp numbered([one]), do: "line #{one}"
   defp numbered(lines), do: "lines " <> Enum.map_join(lines, ", ", &to_string/1)

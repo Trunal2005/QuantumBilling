@@ -126,10 +126,11 @@ defmodule QuantumBillingWeb.ComplianceComponents do
   attr :month, :integer, required: true
   attr :today, Date, required: true
   attr :selected, Date, default: nil, doc: "the day the task list is narrowed to"
+  attr :class, :any, default: nil
 
   def month_calendar(assigns) do
     ~H"""
-    <div>
+    <div class={["flex flex-col", @class]}>
       <div class="mb-3 flex items-center justify-between">
         <button
           type="button"
@@ -154,7 +155,8 @@ defmodule QuantumBillingWeb.ComplianceComponents do
         </button>
       </div>
 
-      <div class="grid grid-cols-7 gap-y-1 text-center">
+      <%!-- Given spare height, the week rows (1fr) share it and the weekday row stays auto. --%>
+      <div class="grid flex-1 grid-cols-7 grid-rows-[auto] auto-rows-fr gap-y-1 text-center">
         <span :for={day <- ~w(Sun Mon Tue Wed Thu Fri Sat)} class="pb-1 text-2xs text-base-content/45">
           {day}
         </span>
@@ -166,7 +168,7 @@ defmodule QuantumBillingWeb.ComplianceComponents do
           phx-value-date={cell.date}
           disabled={cell.obligations == [] and cell.date != @selected}
           class={[
-            "flex flex-col items-center gap-0.5 rounded-field py-0.5 transition-colors",
+            "flex flex-col items-center justify-center gap-0.5 rounded-field py-0.5 transition-colors",
             "disabled:cursor-default enabled:cursor-pointer enabled:hover:bg-base-200/70"
           ]}
           aria-pressed={to_string(cell.date == @selected)}

@@ -231,7 +231,7 @@ To make a release:
 
 While the major version is 0, any release may carry migrations that reshape or move data. Before upgrading, read the migrations of every version between the running one and the target. An older release may not understand the newer schema, so going back means restoring the backup, not starting the old build.
 
-Uploaded logos and design assets go to `UPLOADS_DIR`. Without it they go to `priv/static/uploads` inside the versioned directory, and each new version starts without them. Set it once and move any existing uploads there:
+Uploaded logos and design assets go to `UPLOADS_DIR`. Without it they go to `priv/static/uploads` inside the versioned directory, and each new version starts without them. Each file is named after the business that uploaded it, and a weekly job deletes images that no business has used for a day. Set it once and move any existing uploads there:
 
 ```bash
 # Once, before the first start with UPLOADS_DIR set.
