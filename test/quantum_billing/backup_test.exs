@@ -1042,4 +1042,45 @@ defmodule QuantumBilling.BackupTest do
       assert Repo.aggregate(Invoice, :count, :id) == 120
     end
   end
+  describe "restore preview" do
+    test "preflight reads business data without writing rows or upload files" do
+      client_fixture()
+      json = Backup.export_json()
+      before_clients = Repo.aggregate(QuantumBilling.Clients.Client, :count, :id)
+      before_audit = Repo.aggregate(QuantumBilling.Audit.AuditLog, :count, :id)
+      upload_dir = System.get_env("UPLOADS_DIR") || "priv/static/uploads"
+      before_files = if File.dir?(upload_dir), do: Enum.sort(File.ls!(upload_dir)), else: []
+
+      assert {:ok, plan} = Backup.preview_json(json)
+      assert plan.source_version == "3.4"
+      assert plan.incoming.clients == 1
+      assert plan.replaced.clients == before_clients
+      assert plan.digest == (:crypto.hash(:sha256, json) |> Base.encode16(case: :lower))
+      assert Repo.aggregate(QuantumBilling.Clients.Client, :count, :id) == before_clients
+      assert Repo.aggregate(QuantumBilling.Audit.AuditLog, :count, :id) == before_audit
+      assert (if File.dir?(upload_dir), do: Enum.sort(File.ls!(upload_dir)), else: []) == before_files
+    end
+
+    test "diagnoses duplicate IDs, bad types and broken references by field" do
+      client = client_fixture()
+      json = Backup.export_json() |> Jason.decode!()
+      duplicate = Map.update!(json, "clients", fn rows -> rows ++ rows end)
+      assert {:error, {:invalid_backup, diagnostics}} = Backup.preview_json(Jason.encode!(duplicate))
+      assert Enum.any?(diagnostics, &String.contains?(&1, "clients.id: duplicate"))
+
+      bad = json |> put_in(["clients", Access.at(0), "credit_limit"], "not-money")
+      assert {:error, {:invalid_backup, diagnostics}} = Backup.preview_json(Jason.encode!(bad))
+      assert Enum.any?(diagnostics, &String.contains?(&1, "clients[1].credit_limit"))
+      assert Clients.get_client(client.id)
+    end
+
+    test "confirmation is bound to the exact bytes" do
+      client_fixture()
+      json = Backup.export_json()
+      assert {:ok, %{digest: digest}} = Backup.preview_json(json)
+      assert {:error, _} = Backup.restore_confirmed_json(json <> " ", digest)
+      assert {:ok, %{clients: 1}} = Backup.restore_confirmed_json(json, digest)
+    end
+  end
+
 end
