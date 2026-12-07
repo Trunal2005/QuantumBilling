@@ -344,6 +344,7 @@ A saved invoice contains both relationships and snapshots. Editing a customer's 
 | `export_type` | `varchar(255)` | Nullable; `DOMESTIC` |
 | `lut_number` | `varchar(255)` | Nullable |
 | `razorpay_payment_link_id`, `razorpay_payment_url`, `razorpay_payment_id` | `varchar(255)` | Nullable; payment references |
+| `razorpay_payment_link_amount`, `settled_amount` | `bigint` minor units | Nullable. The first records the balance sent when a link was created. The second records the balance at settlement. A missing snapshot uses the original invoice total. |
 | `public_token` | `varchar(255)` | Nullable in SQL; unique |
 | `deleted_at` | timestamp | Nullable; Bin marker |
 | `quotation_id` | `bigint` FK → same-schema `quotations.id` | Nullable; unique; delete sets `NULL`. The quotation this invoice was converted from. Set only by the conversion, never from params |

@@ -94,7 +94,8 @@ defmodule QuantumBilling.Backup do
                      cess_amount round_off grand_total status irn ack_number ack_date
                      signed_qr_code signed_invoice irn_mode currency
                      exchange_rate export_type lut_number razorpay_payment_link_id
-                     razorpay_payment_url razorpay_payment_id public_token template_id
+                     razorpay_payment_url razorpay_payment_id razorpay_payment_link_amount settled_amount
+                     public_token template_id
                      layout_xml deleted_at custom_fields tax_regime vat_amount tax_breakdown
                      company_tax_number client_tax_number reverse_charge prices_include_tax
                      round_to_whole_units quotation_id

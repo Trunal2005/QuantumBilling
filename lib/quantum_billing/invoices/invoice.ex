@@ -139,6 +139,8 @@ defmodule QuantumBilling.Invoices.Invoice do
     field :razorpay_payment_link_id, :string
     field :razorpay_payment_url, :string
     field :razorpay_payment_id, :string
+    field :razorpay_payment_link_amount, :integer
+    field :settled_amount, :integer
 
     # Token for the public payment page
     field :public_token, :string

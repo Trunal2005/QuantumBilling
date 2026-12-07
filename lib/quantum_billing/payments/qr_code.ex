@@ -43,7 +43,7 @@ defmodule QuantumBilling.Payments.QRCode do
           [
             pa: vpa,
             pn: name,
-            am: amount(invoice.grand_total),
+            am: amount(QuantumBilling.Payments.payable_amount(invoice)),
             cu: "INR",
             tn: note(invoice),
             tr: reference(invoice)

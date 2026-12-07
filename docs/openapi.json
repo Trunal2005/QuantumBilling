@@ -912,7 +912,7 @@
           },
           "amount": {
             "type": "integer",
-            "description": "Must cover the grand total (minor units; 10^currency_exponent = one unit)"
+            "description": "Must cover the balance after credit and debit notes (minor units; 10^currency_exponent = one unit)"
           }
         },
         "additionalProperties": false,

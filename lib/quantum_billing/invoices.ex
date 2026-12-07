@@ -189,8 +189,19 @@ defmodule QuantumBilling.Invoices do
   def outstanding_by_client(client_ids \\ nil) do
     invoices =
       from i in Invoice.kept(),
-        where: not is_nil(i.client_id) and i.status not in ["Paid", "Cancelled"],
-        select: %{client_id: i.client_id, amount: i.grand_total}
+        where: not is_nil(i.client_id) and i.status != "Cancelled",
+        select: %{
+          client_id: i.client_id,
+          amount:
+            fragment(
+              "CASE WHEN ? = 'Paid' THEN ? - COALESCE(?, ?) ELSE ? END",
+              i.status,
+              i.grand_total,
+              i.settled_amount,
+              i.grand_total,
+              i.grand_total
+            )
+        }
 
     notes =
       from n in CreditNote,

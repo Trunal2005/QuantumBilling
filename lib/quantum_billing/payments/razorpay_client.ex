@@ -22,9 +22,13 @@ defmodule QuantumBilling.Payments.RazorpayClient do
   Creates a payment link for an invoice: `{:ok, %{link_id:, short_url:}}` or `{:error, message}`.
   """
   def create_payment_link(%Invoice{} = invoice) do
+    create_payment_link(invoice, QuantumBilling.Payments.payable_amount(invoice))
+  end
+
+  def create_payment_link(%Invoice{} = invoice, amount) do
     case credentials() do
       {key_id, key_secret} when is_binary(key_id) and is_binary(key_secret) ->
-        request(invoice, key_id, key_secret)
+        request(invoice, amount, key_id, key_secret)
 
       _missing ->
         if sandbox?() do
@@ -36,8 +40,8 @@ defmodule QuantumBilling.Payments.RazorpayClient do
     end
   end
 
-  defp request(%Invoice{} = invoice, key_id, key_secret) do
-    body = payload(invoice)
+  defp request(%Invoice{} = invoice, amount, key_id, key_secret) do
+    body = payload(invoice, amount)
     options = link_options(key_id, key_secret)
 
     case Req.post(@endpoint, [json: body] ++ options) do
@@ -163,10 +167,10 @@ defmodule QuantumBilling.Payments.RazorpayClient do
 
   defp error_description(_body), do: nil
 
-  defp payload(%Invoice{} = invoice) do
+  defp payload(%Invoice{} = invoice, amount) do
     %{
       # Razorpay counts in paise, as the invoice does.
-      "amount" => invoice.grand_total || 0,
+      "amount" => amount,
       "currency" => invoice.currency || "INR",
       "accept_partial" => false,
       "reference_id" => invoice.invoice_number,

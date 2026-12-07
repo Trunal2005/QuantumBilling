@@ -54,6 +54,7 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
          |> assign(:noindex, true)
          |> assign(:payment_error, nil)
          |> assign(:invoice, invoice)
+         |> assign(:payable_amount, Payments.payable_amount(invoice))
          |> assign(:business, business)
          |> assign(:doc, doc)
          |> assign(:accent, accent)
@@ -80,13 +81,18 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
         # Paid, credited or cancelled since the page opened: show it as it is now.
         {:noreply, socket |> assign(:payment_error, nil) |> reload()}
 
-      %{razorpay_payment_url: url} = invoice when is_binary(url) and url != "" ->
-        pay_at(socket, invoice, url)
-
       invoice ->
         case Payments.generate_payment_link(invoice) do
           {:ok, updated_invoice} ->
             pay_at(socket, updated_invoice, updated_invoice.razorpay_payment_url)
+
+          {:error, :stale_payment_link} ->
+            {:noreply,
+             assign(
+               socket,
+               :payment_error,
+               "The amount due changed. Please contact the business for a new payment link."
+             )}
 
           {:error, :unsupported_currency} ->
             {:noreply, assign(socket, :payment_error, Payments.unavailable_message(invoice))}
@@ -140,6 +146,7 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
 
         socket
         |> assign(:invoice, invoice)
+        |> assign(:payable_amount, Payments.payable_amount(invoice))
         |> assign(:doc, doc)
         |> assign(:accent, accent)
         |> assign(:logo, logo)
@@ -169,11 +176,20 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
               Tax Invoice {@invoice.invoice_number}
             </h1>
             <p class="text-xs text-base-content/60 mt-0.5">
-              Issued on {format_date(@invoice.invoice_date)} · Total Due:
-              <strong class="text-emerald-600 dark:text-emerald-400">{money(
-                @invoice.grand_total,
-                @invoice.currency
-              )}</strong>
+              Issued on {format_date(@invoice.invoice_date)} ·
+              <%= if Payments.open_for_payment?(@invoice) do %>
+                Total Due:
+                <strong class="text-emerald-600 dark:text-emerald-400">{money(
+                  @payable_amount,
+                  @invoice.currency
+                )}</strong>
+              <% else %>
+                Invoice Total:
+                <strong class="text-emerald-600 dark:text-emerald-400">{money(
+                  @invoice.grand_total,
+                  @invoice.currency
+                )}</strong>
+              <% end %>
             </p>
           </div>
 
@@ -243,7 +259,7 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
           class="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-2"
         >
           <.icon name="hero-check-badge" class="size-5 shrink-0" />
-          <span>Payment of {money(@invoice.grand_total, @invoice.currency)} was successfully received. Transaction Ref:
+          <span>Payment of {money(Payments.settled_amount(@invoice), @invoice.currency)} was successfully received. Transaction Ref:
           <strong class="font-mono">{@invoice.razorpay_payment_id || "Direct Receipt"}</strong></span>
         </div>
 
@@ -257,7 +273,7 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
               <.icon name="hero-qr-code" class="size-4" /> Instant UPI Payment
             </div>
             <h2 class="text-lg font-bold text-base-content">
-              Scan & Pay {money(@invoice.grand_total, @invoice.currency)}
+              Scan & Pay {money(@payable_amount, @invoice.currency)}
             </h2>
             <p class="text-xs text-base-content/70">
               Open Google Pay, PhonePe, Paytm, BHIM, or any banking app on your phone and scan this QR code to complete payment instantly.

@@ -131,7 +131,7 @@ defmodule QuantumBilling.CreditNotes do
     |> Repo.transaction()
     |> case do
       {:ok, %{note: note, invoice: locked, invoice_status: changed}} ->
-        if changed, do: QuantumBilling.Invoices.broadcast_change(changed, :invoice_changed)
+        QuantumBilling.Invoices.broadcast_change(changed || locked, :invoice_changed)
         QuantumBilling.Webhooks.publish("credit_note.created", note.id)
         audit_created(note, locked || invoice)
         {:ok, note}

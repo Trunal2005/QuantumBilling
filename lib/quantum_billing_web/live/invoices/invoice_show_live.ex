@@ -18,6 +18,7 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
   alias QuantumBilling.ErrorMessages
   alias QuantumBilling.InvoiceNotifier
   alias QuantumBilling.Invoices
+  alias QuantumBilling.Payments
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Payments.QRCode
   alias QuantumBilling.Quotations
@@ -48,6 +49,7 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
          |> assign(:page_title, invoice.invoice_number)
          |> assign(:active_nav, :invoices)
          |> assign(:invoice, invoice)
+         |> assign(:payable_amount, Payments.payable_amount(invoice))
          |> assign(
            :quotation,
            invoice.quotation_id && Quotations.get_quotation(invoice.quotation_id)
@@ -193,6 +195,10 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
       {:error, :already_paid} ->
         {:noreply, put_flash(socket, :error, "This invoice is already paid.")}
 
+      {:error, :stale_payment_link} ->
+        {:noreply,
+         put_flash(socket, :error, "The amount due changed after the payment link was created.")}
+
       {:error, reason} ->
         {:noreply,
          put_flash(
@@ -271,6 +277,7 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
 
         socket
         |> assign(:invoice, invoice)
+        |> assign(:payable_amount, Payments.payable_amount(invoice))
         |> assign(:doc, doc)
         |> assign(:accent, accent)
         |> assign(:logo, logo)
@@ -442,8 +449,22 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
           </div>
         </div>
 
+        <p
+          :if={
+            @invoice.razorpay_payment_url && Payments.open_for_payment?(@invoice) &&
+              !Payments.current_payment_link?(@invoice, @payable_amount)
+          }
+          class="rounded-xl border border-warning/30 p-4 text-sm"
+        >
+          The amount due changed after the Razorpay link was created. Review the old link in
+          Razorpay before asking the customer to pay.
+        </p>
+
         <div
-          :if={@invoice.razorpay_payment_url && @invoice.status != "Cancelled"}
+          :if={
+            @invoice.razorpay_payment_url && @invoice.status != "Cancelled" &&
+              Payments.current_payment_link?(@invoice, @payable_amount)
+          }
           id="payment-link"
           class="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
         >
@@ -554,7 +575,7 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
             <.upi_qr
               invoice={@invoice}
               size_class="w-48 h-48"
-              caption={"Scan with GPay, PhonePe, Paytm, BHIM or any UPI app to pay #{money(@invoice.grand_total, @invoice.currency)}"}
+              caption={"Scan with GPay, PhonePe, Paytm, BHIM or any UPI app to pay #{money(@payable_amount, @invoice.currency)}"}
               caption_class="mt-2 text-xs text-center font-medium text-base-content/80"
             />
           </div>
