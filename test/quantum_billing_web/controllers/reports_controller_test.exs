@@ -81,7 +81,7 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
       body = response(conn, 200)
 
       assert body =~
-               "Date,Invoice Number,Client,GSTIN,Status,Tax Type,Taxable Value,CGST,SGST,IGST,Cess,Total Tax,Grand Total"
+               "Date,Invoice Number,Client,GSTIN,Status,Tax Type,Taxable Value,CGST,SGST,IGST,Cess,Total Tax,Grand Total,Reverse Charge,RC CGST,RC SGST,RC IGST,RC Cess"
     end
 
     test "the sales register adds a column per active invoice field", %{conn: conn} do
@@ -112,8 +112,98 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
         |> response(200)
 
       [header | rows] = String.split(body, "\r\n", trim: true)
-      assert String.ends_with?(header, "Grand Total,Deposit")
+
+      assert String.ends_with?(
+               header,
+               "Grand Total,Reverse Charge,RC CGST,RC SGST,RC IGST,RC Cess,Deposit"
+             )
+
       assert Enum.any?(rows, &String.ends_with?(&1, ",1250.50"))
+    end
+
+    test "exports GST reverse-charge amounts separately from charged tax", %{conn: conn} do
+      QuantumBilling.ApiFixtures.invoice_fixture(%{
+        invoice_number: "RCM-REPORT",
+        invoice_date: Date.utc_today(),
+        status: "Sent",
+        taxable_value: 1_000_000,
+        cgst_amount: 0,
+        sgst_amount: 0,
+        igst_amount: 0,
+        cess_amount: 0,
+        reverse_charge: true,
+        rc_cgst_amount: 90_000,
+        rc_sgst_amount: 90_000,
+        rc_igst_amount: 0,
+        rc_cess_amount: 0,
+        round_off: 0
+      })
+
+      QuantumBilling.ApiFixtures.invoice_fixture(%{
+        invoice_number: "FORWARD-REPORT",
+        invoice_date: Date.utc_today(),
+        status: "Sent",
+        taxable_value: 1_000_000,
+        cgst_amount: 90_000,
+        sgst_amount: 90_000,
+        igst_amount: 0,
+        cess_amount: 0,
+        reverse_charge: false,
+        rc_cgst_amount: 0,
+        rc_sgst_amount: 0,
+        rc_igst_amount: 0,
+        rc_cess_amount: 0,
+        round_off: 0
+      })
+
+      body =
+        conn
+        |> get(~p"/reports/export?#{[report_type: "Sales Register", date_range: "This Year"]}")
+        |> response(200)
+
+      rows = String.split(body, "\r\n", trim: true)
+      reverse_row = Enum.find(rows, &String.contains?(&1, "RCM-REPORT"))
+      forward_row = Enum.find(rows, &String.contains?(&1, "FORWARD-REPORT"))
+
+      assert reverse_row
+      assert forward_row
+
+      reverse_columns = String.split(reverse_row, ",")
+      forward_columns = String.split(forward_row, ",")
+
+      assert Enum.slice(reverse_columns, 11, 7) ==
+               ["0.00", "10000.00", "Y", "900.00", "900.00", "0.00", "0.00"]
+
+      assert Enum.slice(forward_columns, 11, 7) ==
+               ["1800.00", "11800.00", "N", "0.00", "0.00", "0.00", "0.00"]
+    end
+
+    test "exports VAT reverse-charge flag", %{conn: conn} do
+      QuantumBilling.ApiFixtures.invoice_fixture(%{
+        invoice_number: "VAT-RCM-REPORT",
+        invoice_date: Date.utc_today(),
+        status: "Sent",
+        tax_regime: "vat",
+        taxable_value: 1_000_000,
+        vat_amount: 0,
+        reverse_charge: true,
+        round_off: 0
+      })
+
+      body =
+        conn
+        |> get(~p"/reports/export?#{[report_type: "Sales Register", date_range: "This Year"]}")
+        |> response(200)
+
+      [header | rows] = String.split(body, "\r\n", trim: true)
+      row = Enum.find(rows, &String.contains?(&1, "VAT-RCM-REPORT"))
+
+      assert header =~ "GSTIN / VAT No."
+      assert header =~ "VAT,Total Tax,Grand Total,Reverse Charge,RC CGST,RC SGST,RC IGST,RC Cess"
+      assert row
+
+      assert Enum.slice(String.split(row, ","), 14, 5) ==
+               ["Y", "0.00", "0.00", "0.00", "0.00"]
     end
 
     test "requires authentication" do

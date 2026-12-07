@@ -25,7 +25,12 @@ defmodule QuantumBillingWeb.ReportsController do
     "IGST",
     "Cess",
     "Total Tax",
-    "Grand Total"
+    "Grand Total",
+    "Reverse Charge",
+    "RC CGST",
+    "RC SGST",
+    "RC IGST",
+    "RC Cess"
   ]
 
   @doc "Streams the filtered report as CSV, straight from a database cursor."
@@ -111,7 +116,7 @@ defmodule QuantumBillingWeb.ReportsController do
   defp sales_register_headers(true) do
     @sales_register_headers
     |> List.replace_at(3, "GSTIN / VAT No.")
-    |> List.insert_at(-3, "VAT")
+    |> List.insert_at(11, "VAT")
   end
 
   defp tax_summary_rows(tax_summary, vat?, currency) do
@@ -149,7 +154,12 @@ defmodule QuantumBillingWeb.ReportsController do
       if(vat?, do: [amount(vat, currency)], else: []) ++
       [
         amount(total_tax, currency),
-        amount(grand_total, currency)
+        amount(grand_total, currency),
+        if(row.reverse_charge, do: "Y", else: "N"),
+        amount(row.rc_cgst, currency),
+        amount(row.rc_sgst, currency),
+        amount(row.rc_igst, currency),
+        amount(row.rc_cess, currency)
       ] ++ CustomFieldComponents.export_cells(definitions, Map.get(row, :custom_fields), currency)
   end
 
