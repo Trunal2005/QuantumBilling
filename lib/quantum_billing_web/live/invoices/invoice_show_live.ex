@@ -18,8 +18,8 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
   alias QuantumBilling.ErrorMessages
   alias QuantumBilling.InvoiceNotifier
   alias QuantumBilling.Invoices
-  alias QuantumBilling.Payments
   alias QuantumBilling.Invoices.Invoice
+  alias QuantumBilling.Payments
   alias QuantumBilling.Payments.QRCode
   alias QuantumBilling.Quotations
   alias QuantumBilling.Settings
@@ -194,10 +194,6 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
 
       {:error, :already_paid} ->
         {:noreply, put_flash(socket, :error, "This invoice is already paid.")}
-
-      {:error, :stale_payment_link} ->
-        {:noreply,
-         put_flash(socket, :error, "The amount due changed after the payment link was created.")}
 
       {:error, reason} ->
         {:noreply,
@@ -449,16 +445,30 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
           </div>
         </div>
 
-        <p
+        <div
           :if={
-            @invoice.razorpay_payment_url && Payments.open_for_payment?(@invoice) &&
+            (@invoice.razorpay_payment_url || @invoice.razorpay_payment_link_id) &&
+              Payments.open_for_payment?(@invoice) && Payments.online_payable?(@invoice) &&
               !Payments.current_payment_link?(@invoice, @payable_amount)
           }
-          class="rounded-xl border border-warning/30 p-4 text-sm"
+          id="stale-payment-link"
+          class="rounded-xl border border-warning/30 bg-warning/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
         >
-          The amount due changed after the Razorpay link was created. Review the old link in
-          Razorpay before asking the customer to pay.
-        </p>
+          <p>
+            The amount due is now {money(@payable_amount, @invoice.currency)}, so the Razorpay
+            link for the old amount is no longer offered. A new link replaces it, and the old
+            one is cancelled in Razorpay.
+          </p>
+          <button
+            id="replace-payment-link"
+            type="button"
+            phx-click="generate_payment_link"
+            phx-disable-with="Creating…"
+            class="inline-flex shrink-0 items-center gap-1.5 rounded-field bg-primary px-3 py-1.5 text-xs font-semibold text-primary-content transition hover:opacity-90 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <.icon name="hero-arrow-path" class="size-4" /> New link for the balance
+          </button>
+        </div>
 
         <div
           :if={

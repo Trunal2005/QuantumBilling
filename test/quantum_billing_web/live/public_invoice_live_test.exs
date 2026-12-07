@@ -147,7 +147,7 @@ defmodule QuantumBillingWeb.PublicInvoiceLiveTest do
     refute has_element?(view, ~s(button[phx-click="pay_now"]))
   end
 
-  test "refreshes the amount due after a note and refuses the old payment link", %{conn: conn} do
+  test "refreshes the amount due after a note and pays it through a new link", %{conn: conn} do
     client = Repo.insert!(%QuantumBilling.Clients.Client{name: "Example Buyer"})
 
     invoice =
@@ -175,8 +175,12 @@ defmodule QuantumBillingWeb.PublicInvoiceLiveTest do
              })
 
     assert has_element?(view, "#upi-payment h2", "944")
-    render_click(element(view, "#pay-now"))
-    assert has_element?(view, "#payment-error", "The amount due changed.")
+    assert {:error, {:redirect, %{to: url}}} = render_click(element(view, "#pay-now"))
+
+    replaced = Repo.reload!(invoice)
+    assert url == replaced.razorpay_payment_url
+    assert replaced.razorpay_payment_link_amount == 94_400
+    refute replaced.razorpay_payment_link_id == "plink_old"
   end
 
   test "an invoice cancelled while the page was open is not sent to pay", %{conn: conn} do

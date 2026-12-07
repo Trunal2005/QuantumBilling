@@ -89,7 +89,9 @@ defmodule QuantumBilling.Payments do
   @doc """
   Generates a dynamic payment link and UPI QR payload for an invoice.
 
-  Refused with `:already_paid`, `:credited`, `:cancelled` or `:unsupported_currency`.
+  A link for an amount that is no longer due is replaced by a new one, and the
+  old one is cancelled in Razorpay. Refused with `:already_paid`, `:credited`,
+  `:cancelled` or `:unsupported_currency`.
   """
   def generate_payment_link(%Invoice{id: nil}), do: {:error, :not_found}
 
@@ -121,22 +123,21 @@ defmodule QuantumBilling.Payments do
         amount = payable_amount(invoice)
 
         cond do
-          (present?(invoice.razorpay_payment_link_id) or present?(invoice.razorpay_payment_url)) and
-              not current_payment_link?(invoice, amount) ->
-            {:error, :stale_payment_link}
-
-          present?(invoice.razorpay_payment_url) ->
+          present?(invoice.razorpay_payment_url) and current_payment_link?(invoice, amount) ->
             {:ok, invoice}
 
+          present?(invoice.razorpay_payment_link_id) or present?(invoice.razorpay_payment_url) ->
+            replace_payment_link(invoice, amount)
+
           true ->
-            create_payment_link(invoice, amount)
+            create_payment_link(invoice, amount, invoice.invoice_number, %{})
         end
     end
   end
 
-  defp create_payment_link(invoice, amount) do
+  defp create_payment_link(invoice, amount, reference, audit_details) do
     with {:ok, %{link_id: link_id, short_url: url}} <-
-           RazorpayClient.create_payment_link(invoice, amount),
+           RazorpayClient.create_payment_link(invoice, amount, reference),
          {:ok, updated} <-
            Repo.update(
              Ecto.Changeset.change(invoice,
@@ -146,10 +147,75 @@ defmodule QuantumBilling.Payments do
              )
            ) do
       Audit.log_event(:generate_payment_link, "Invoice", updated.id,
-        details: %{payment_link: url}
+        details: Map.put(audit_details, :payment_link, url)
       )
 
       {:ok, updated}
+    end
+  end
+
+  # The old link is cancelled once the new one is saved. Until Razorpay has
+  # cancelled it, a payment on it is refused as an unknown link.
+  defp replace_payment_link(invoice, amount) do
+    old_link_id = invoice.razorpay_payment_link_id
+
+    with {:ok, updated} <-
+           create_payment_link(invoice, amount, replacement_reference(invoice), %{
+             replaced_payment_link: old_link_id
+           }),
+         {:ok, _job} <- cancel_old_link(invoice) do
+      {:ok, updated}
+    end
+  end
+
+  # Razorpay refuses a reference it has seen, even on a cancelled link, so a
+  # replacement takes one made from the link it replaces: new for every
+  # replacement, and the same when a lost response is retried, so the link
+  # Razorpay already made is found instead of a second one.
+  defp replacement_reference(invoice) do
+    old = invoice.razorpay_payment_link_id || invoice.razorpay_payment_url
+    suffix = :sha256 |> :crypto.hash(old) |> Base.encode16(case: :lower) |> binary_part(0, 8)
+    # Razorpay takes at most 40 characters.
+    String.slice(invoice.invoice_number, 0, 31) <> "-" <> suffix
+  end
+
+  # A link without a URL was already withdrawn by retire_stale_payment_link/2.
+  defp cancel_old_link(
+         %Invoice{razorpay_payment_link_id: link_id, razorpay_payment_url: url} = invoice
+       ) do
+    if present?(link_id) and present?(url),
+      do: queue_link_cancel(invoice, link_id),
+      else: {:ok, :nothing_to_cancel}
+  end
+
+  defp queue_link_cancel(invoice, link_id) do
+    %{"invoice_id" => invoice.id, "link_id" => link_id}
+    |> QuantumBilling.Workers.PaymentLinkCancelWorker.new()
+    |> Oban.insert()
+  end
+
+  @doc """
+  Withdraws an unpaid invoice's payment link once `balance` is no longer its
+  amount, as after a credit or debit note, and cancels it in Razorpay. A fully
+  credited invoice loses its link too: nothing is owed on it.
+
+  Call it inside the transaction that changes the balance, with the invoice
+  locked. The link id is kept, so a payment that still arrives on the old link
+  is matched and refused; the next payment link is a new one. Returns
+  `{:ok, updated_invoice}`, or `{:ok, nil}` when there is nothing to withdraw.
+  """
+  def retire_stale_payment_link(%Invoice{} = invoice, balance) when is_integer(balance) do
+    link_id = invoice.razorpay_payment_link_id
+
+    if invoice.status not in ["Paid", "Cancelled"] and present?(link_id) and
+         present?(invoice.razorpay_payment_url) and not current_payment_link?(invoice, balance) do
+      with {:ok, updated} <-
+             invoice |> Ecto.Changeset.change(razorpay_payment_url: nil) |> Repo.update(),
+           {:ok, _job} <- queue_link_cancel(updated, link_id) do
+        {:ok, updated}
+      end
+    else
+      {:ok, nil}
     end
   end
 
@@ -164,7 +230,7 @@ defmodule QuantumBilling.Payments do
     payment_link = get_in(payload, ["payment_link", "entity"]) || %{}
     payment = get_in(payload, ["payment", "entity"]) || %{}
 
-    ref_id = payment_link["reference_id"]
+    ref_id = link_invoice_number(payment_link)
     payment_id = payment["id"] || payment_link["id"]
 
     received = %{
@@ -196,6 +262,15 @@ defmodule QuantumBilling.Payments do
   end
 
   def process_razorpay_webhook(_other), do: {:ok, :ignored}
+
+  # A replacement link's reference is not the invoice number, so the number in
+  # the link's notes comes first. Razorpay sends empty notes as a list.
+  defp link_invoice_number(payment_link) do
+    case payment_link["notes"] do
+      %{"invoice_number" => number} when is_binary(number) and number != "" -> number
+      _no_notes -> payment_link["reference_id"]
+    end
+  end
 
   # The notes set on the payment link name the invoice exactly; the description
   # is free text, so it is only a fallback, and the amount check still applies.

@@ -86,14 +86,6 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
           {:ok, updated_invoice} ->
             pay_at(socket, updated_invoice, updated_invoice.razorpay_payment_url)
 
-          {:error, :stale_payment_link} ->
-            {:noreply,
-             assign(
-               socket,
-               :payment_error,
-               "The amount due changed. Please contact the business for a new payment link."
-             )}
-
           {:error, :unsupported_currency} ->
             {:noreply, assign(socket, :payment_error, Payments.unavailable_message(invoice))}
 

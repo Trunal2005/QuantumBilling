@@ -128,10 +128,23 @@ defmodule QuantumBilling.CreditNotes do
     |> Multi.run(:invoice_status, fn repo, changes ->
       settle_status(repo, changes.invoice, changes.creditable, changes.note)
     end)
+    # A payment link for the old balance must not be paid; the next one asks for the new.
+    |> Multi.run(:payment_link, fn _repo, changes ->
+      case changes.invoice_status || changes.invoice do
+        nil ->
+          {:ok, nil}
+
+        current ->
+          QuantumBilling.Payments.retire_stale_payment_link(
+            current,
+            balance_after(changes.creditable, changes.note)
+          )
+      end
+    end)
     |> Repo.transaction()
     |> case do
-      {:ok, %{note: note, invoice: locked, invoice_status: changed}} ->
-        QuantumBilling.Invoices.broadcast_change(changed || locked, :invoice_changed)
+      {:ok, %{note: note, invoice: locked, invoice_status: changed, payment_link: retired}} ->
+        QuantumBilling.Invoices.broadcast_change(retired || changed || locked, :invoice_changed)
         QuantumBilling.Webhooks.publish("credit_note.created", note.id)
         audit_created(note, locked || invoice)
         {:ok, note}
@@ -269,11 +282,13 @@ defmodule QuantumBilling.CreditNotes do
 
   # Paid and cancelled invoices keep their status; a paid one's credit is the
   # client's to use (see `Invoices.outstanding_by_client/1`).
+  defp balance_after(before, %CreditNote{note_type: "Credit", grand_total: total}),
+    do: max(before - total, 0)
+
+  defp balance_after(before, %CreditNote{grand_total: total}), do: before + total
+
   defp settle_status(repo, %Invoice{status: status} = invoice, before, note) do
-    left =
-      if note.note_type == "Credit",
-        do: before - note.grand_total,
-        else: before + note.grand_total
+    left = balance_after(before, note)
 
     new_status =
       cond do
