@@ -375,7 +375,8 @@ defmodule QuantumBilling.Backup do
         end)
         {:ok, data, %{digest: backup_digest(json_string), source_version: raw["version"],
                       incoming: incoming, replaced: replaced,
-                      installation_local: ["users", "sessions", "credentials"], diagnostics: []}}
+                      installation_local: ["users", "sessions", "credentials"],
+                      diagnostics: Enum.take(asset_diagnostics(data), 50)}}
       else
         {:error, {:invalid_backup, diagnostics}}
       end
@@ -408,7 +409,6 @@ defmodule QuantumBilling.Backup do
       end
     end)
     |> Kernel.++(reference_diagnostics(data))
-    |> Kernel.++(asset_diagnostics(data))
     |> Enum.take(50)
   end
 

@@ -2320,6 +2320,9 @@ defmodule QuantumBillingWeb.SettingsLive do
           <h4 class="font-semibold">Restore preflight</h4>
           <p class="text-xs">Version {@backup_preview.source_version}; SHA-256 {@backup_preview.digest}</p>
           <p class="text-xs">Users, sessions and credentials stay local to this installation.</p>
+          <ul :if={@backup_preview.diagnostics != []} class="mt-2 text-xs text-warning">
+            <li :for={diagnostic <- @backup_preview.diagnostics}>{diagnostic}</li>
+          </ul>
           <ul class="mt-2 text-xs">
             <li :for={{section, incoming} <- @backup_preview.incoming}>
               {section}: {incoming} incoming, {@backup_preview.replaced[section]} existing replaced
