@@ -106,8 +106,14 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
     end
   end
 
-  defp gst_invoices_in_period(query, from, to) do
-    where(query, [i], i.tax_regime == "gst" and i.invoice_date >= ^from and i.invoice_date <= ^to)
+  # GST invoices dated in the period. Drafts count: they hold a number in the series.
+  defp gst_invoices_in_period(query, period_start, period_end) do
+    where(
+      query,
+      [i],
+      i.tax_regime == "gst" and i.invoice_date >= ^period_start and
+        i.invoice_date <= ^period_end
+    )
   end
 
   # Streamed in one pass to keep memory flat on large periods.
@@ -253,17 +259,16 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
   # ── Notes (Table 9B, and netted into Tables 7 and 12) ──────────────────────
 
   # By the note's own date in the business's timezone, not its UTC save time.
-  defp gst_notes_in_period(from, to) do
+  defp gst_notes_in_period(period_start, period_end) do
     from n in CreditNote,
       join: i in assoc(n, :invoice),
       where: n.tax_regime == "gst" and i.tax_regime == "gst",
-      where: n.note_date >= ^from and n.note_date <= ^to
+      where: n.note_date >= ^period_start and n.note_date <= ^period_end
   end
 
   defp credit_notes_for(from, to) do
     notes =
-      from
-      |> gst_notes_in_period(to)
+      gst_notes_in_period(from, to)
       |> where([n], n.status != "Cancelled")
       # Notes on binned invoices are left out with their invoice.
       |> where([_n, i], is_nil(i.deleted_at))
@@ -397,8 +402,7 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
       |> Repo.all()
 
     notes =
-      from
-      |> gst_notes_in_period(to)
+      gst_notes_in_period(from, to)
       |> where([n], not is_nil(n.note_number) and n.note_number != "")
       |> select(
         [n, i],
