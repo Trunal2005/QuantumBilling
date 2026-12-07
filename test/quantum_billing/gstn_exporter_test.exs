@@ -338,7 +338,8 @@ defmodule QuantumBilling.GSTNExporterTest do
           grand_total: 1_180_000
         })
 
-      item(invoice, %{})
+      item(invoice, %{unit: "Hrs", rate: 500_000, amount: 500_000})
+      item(invoice, %{unit: "Nos", rate: 500_000, amount: 500_000, position: 1})
 
       assert {:ok, json} = GSTNExporter.generate_gstr1_json("032026")
 
@@ -349,6 +350,56 @@ defmodule QuantumBilling.GSTNExporterTest do
       # A service code reports no quantity.
       assert row["uqc"] == "NA"
       assert row["qty"] == 0
+    end
+
+    test "groups goods by unit and nets notes against the matching unit" do
+      sale =
+        invoice(%{
+          taxable_value: 25_000,
+          cgst_amount: 2_250,
+          sgst_amount: 2_250,
+          grand_total: 29_500
+        })
+
+      item(sale, %{hsn_sac: "731815", unit: "Box", quantity: 2, rate: 10_000, amount: 20_000})
+
+      item(sale, %{
+        hsn_sac: "731815",
+        unit: "Pcs",
+        quantity: 5,
+        rate: 1_000,
+        amount: 5_000,
+        position: 1
+      })
+
+      assert {:ok, json} = GSTNExporter.generate_gstr1_json("032026")
+
+      assert [
+               %{
+                 "num" => 1,
+                 "uqc" => "BOX",
+                 "qty" => 2.0,
+                 "txval" => 200.0,
+                 "camt" => 18.0,
+                 "samt" => 18.0
+               },
+               %{
+                 "num" => 2,
+                 "uqc" => "PCS",
+                 "qty" => 5.0,
+                 "txval" => 50.0,
+                 "camt" => 4.5,
+                 "samt" => 4.5
+               }
+             ] = json["hsn"]["hsn_b2b"]
+
+      note(sale, %{subtotal: 12_500, tax_total: 2_250, grand_total: 14_750})
+      assert {:ok, json} = GSTNExporter.generate_gstr1_json("032026")
+
+      assert [
+               %{"uqc" => "BOX", "qty" => 2.0, "txval" => 100.0, "camt" => 9.0, "samt" => 9.0},
+               %{"uqc" => "PCS", "qty" => 5.0, "txval" => 25.0, "camt" => 2.25, "samt" => 2.25}
+             ] = json["hsn"]["hsn_b2b"]
     end
 
     test "reports the quantity of goods on Table 12" do

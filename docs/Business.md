@@ -423,7 +423,7 @@ GSTR-1 export is not available to a VAT business, and there is no VAT return exp
 - **Table 12 (HSN):** by HSN/SAC code and rate, reported separately for B2B and B2C, with IGST, CGST and SGST. It is net of notes, and services (SAC codes starting 99) report no quantity.
 - **Table 13:** the document number ranges used in the month, by series. Cancelled and binned invoices are counted as cancelled.
 
-A note stores only its totals, so its rates and HSN codes are taken from its invoice and scaled to the note's taxable value and tax. Every table is built from the same line amounts, so Table 12 adds up to Tables 4, 5, 7 and 9B. Cess is always zero. The export leaves Cancelled and binned invoices out of the supplies, but includes Draft invoices because they already hold a number. A line with no HSN/SAC code is reported under 998311. Review the file with the responsible accountant before submission. Downloading it neither submits a return nor records a filing acknowledgement.
+A note stores only its totals, so its rates and HSN codes are taken from its invoice and scaled to the note's taxable value and tax. Every table is built from the same line amounts, so Table 12 adds up to Tables 4, 5, 7 and 9B. Within each buyer category, Table 12 groups goods by HSN, tax rate, and unit quantity code. Services use NA and report zero quantity. Cess is always zero. The export leaves Cancelled and binned invoices out of the supplies, but includes Draft invoices because they already hold a number. A line with no HSN/SAC code is reported under 998311. Review the file with the responsible accountant before submission. Downloading it neither submits a return nor records a filing acknowledgement.
 
 ## 13. Compliance calendar and HSN/SAC reference
 

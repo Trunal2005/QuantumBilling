@@ -236,10 +236,11 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
 
   defp absorb_hsn(lines, b2b?, groups, sign) do
     Enum.reduce(lines, groups, fn line, acc ->
-      key = {b2b?, line.hsn, line.rate}
+      uqc = if String.starts_with?(line.hsn, "99"), do: "NA", else: line.uqc
+      key = {b2b?, line.hsn, line.rate, uqc}
       qty = if sign < 0, do: Decimal.negate(line.qty), else: line.qty
 
-      start = %{desc: line.desc, uqc: line.uqc, qty: Decimal.new(0)}
+      start = %{desc: line.desc, qty: Decimal.new(0)}
 
       Map.update(acc, key, add_hsn(start, line, sign, qty), &add_hsn(&1, line, sign, qty))
     end)
@@ -491,7 +492,7 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
 
   # Reported separately for B2B and B2C from the May 2025 tax period.
   defp finish_hsn(groups) do
-    {b2b, b2c} = Enum.split_with(groups, fn {{b2b?, _hsn, _rate}, _totals} -> b2b? end)
+    {b2b, b2c} = Enum.split_with(groups, fn {{b2b?, _hsn, _rate, _uqc}, _totals} -> b2b? end)
     %{"hsn_b2b" => hsn_rows(b2b), "hsn_b2c" => hsn_rows(b2c)}
   end
 
@@ -499,14 +500,11 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
     groups
     # A sale fully credited in the same month nets to nothing.
     |> Enum.reject(fn {_key, totals} -> Enum.all?(@amounts, &(totals[&1] == 0)) end)
-    |> Enum.sort_by(fn {{_b2b?, hsn, rate}, _totals} -> {hsn, rate} end)
+    |> Enum.sort_by(fn {{_b2b?, hsn, rate, uqc}, _totals} -> {hsn, rate, uqc} end)
     |> Enum.with_index(1)
-    |> Enum.map(fn {{{_b2b?, hsn, rate}, totals}, index} ->
+    |> Enum.map(fn {{{_b2b?, hsn, rate, uqc}, totals}, index} ->
       # A service (SAC 99…) has no quantity to report.
-      {uqc, qty} =
-        if String.starts_with?(hsn, "99"),
-          do: {"NA", 0},
-          else: {totals.uqc, Decimal.to_float(totals.qty)}
+      qty = if uqc == "NA", do: 0, else: Decimal.to_float(totals.qty)
 
       tax = totals.cgst + totals.sgst + totals.igst
 
