@@ -433,21 +433,38 @@ defmodule QuantumBillingWeb.CoreComponents do
       <.icon name="hero-x-mark" />
       <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
   """
-  attr :class, :any, default: nil
+  attr :name, :string, required: true
+  attr :class, :any, default: "size-4"
+
+  def icon(%{name: "hero-" <> _} = assigns) do
+    ~H"""
+    <span class={[@name, @class]} />
+    """
+  end
+
+  @doc """
+  Renders a button whose action refreshes, syncs or retries something.
+
+  Its arrow icon spins only while this button's own click is loading, and
+  `aria-busy` follows the same state. Pass the button's look in `class`, plus
+  the usual `phx-click`.
+
+  ## Examples
+
+      <.refresh_button id="refresh-webhooks" phx-click="refresh" class={secondary_button_class()}>
+        Refresh
+      </.refresh_button>
+  """
+  attr :id, :string, required: true, doc: "needed by the RefreshButton hook"
+  attr :class, :any, required: true
   attr :rest, :global
   slot :inner_block, required: true
 
   def refresh_button(assigns) do
-    assigns =
-      assign(
-        assigns,
-        :class,
-        assigns.class || "btn h-9 min-h-9 gap-2 text-sm font-medium btn-primary btn-soft"
-      )
-
     ~H"""
     <button
       type="button"
+      id={@id}
       class={@class}
       aria-busy="false"
       phx-hook="RefreshButton"
@@ -456,15 +473,6 @@ defmodule QuantumBillingWeb.CoreComponents do
       <.icon name="hero-arrow-path" class="size-4 icon-spin-on-load" />
       {render_slot(@inner_block)}
     </button>
-    """
-  end
-
-  attr :name, :string, required: true
-  attr :class, :any, default: "size-4"
-
-  def icon(%{name: "hero-" <> _} = assigns) do
-    ~H"""
-    <span class={[@name, @class]} />
     """
   end
 

@@ -26,7 +26,6 @@ defmodule QuantumBillingWeb.CalendarComponents do
           :if={@connections["google"] || @connections["caldav"]}
           id="calendar-sync"
           phx-click="sync_calendars"
-          phx-disable-with="Starting..."
           class={secondary_button()}
         >
           Sync now
