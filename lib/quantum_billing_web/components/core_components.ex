@@ -433,6 +433,32 @@ defmodule QuantumBillingWeb.CoreComponents do
       <.icon name="hero-x-mark" />
       <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
   """
+  attr :class, :any, default: nil
+  attr :rest, :global
+  slot :inner_block, required: true
+
+  def refresh_button(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :class,
+        assigns.class || "btn h-9 min-h-9 gap-2 text-sm font-medium btn-primary btn-soft"
+      )
+
+    ~H"""
+    <button
+      type="button"
+      class={@class}
+      aria-busy="false"
+      phx-hook="RefreshButton"
+      {@rest}
+    >
+      <.icon name="hero-arrow-path" class="size-4 icon-spin-on-load" />
+      {render_slot(@inner_block)}
+    </button>
+    """
+  end
+
   attr :name, :string, required: true
   attr :class, :any, default: "size-4"
 
