@@ -267,7 +267,7 @@ The rate limiter is ETS-backed and local to each running BEAM node; it is not a 
 
 The Security form's IP allowlist, session timeout and mandatory two-factor values apply to the whole installation. `Settings.with_installation_rules/1` loads effective values into the form, and a security-section save updates `InstallationSettings` in the same transaction as the business settings row. Audit retention remains a business setting.
 
-The presence of these controls describes implemented mechanisms, not an independent security assessment. Two gaps are known: the backup restore event on the Settings page has no owner check of its own (the download route does), and the incoming Razorpay signature secret is installation-wide rather than per business.
+The presence of these controls describes implemented mechanisms, not an independent security assessment. Backup download and restore are both owner-only. Each business verifies incoming Razorpay webhooks with its own signing secret (`Payments.webhook_secret/1`); the `RAZORPAY_WEBHOOK_SECRET` environment variable is only a fallback for the first business, which the legacy webhook path without a business slug serves.
 
 ## Assets and user interface implementation
 
