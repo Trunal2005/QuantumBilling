@@ -414,7 +414,7 @@ When any invoice in the period charged VAT, the dashboard adds VAT to its tax tr
 
 General report sums combine taxable value and tax, rather than necessarily matching rounded grand totals. Client filtering uses the stored client name; separate clients with the same name can be combined in that view. Choose a status explicitly when the business question needs to exclude Drafts or Cancelled documents.
 
-GSTR-1 export is not available to a VAT business, and there is no VAT return export. It generates a JSON file for a selected `MMYYYY` period with these tables:
+GSTR-1 export is not available to a VAT business, and there is no VAT return export. It uses the tax regime stored on each document to include GST invoices and notes. It generates a JSON file for a selected `MMYYYY` period with these tables:
 
 - **Table 4 (B2B):** invoices to registered buyers, by GSTIN, with the reverse-charge flag taken from the invoice.
 - **Table 5 (B2CL):** inter-state invoices to unregistered buyers above ₹1,00,000, or above ₹2,50,000 for invoices dated before 1 August 2024.
