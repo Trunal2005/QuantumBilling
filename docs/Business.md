@@ -475,7 +475,7 @@ Backup export writes versioned JSON (version 3.4) containing organization data w
 
 Credential values are omitted from the backup file. Accounts, authentication sessions, and two-factor enrollment are not exported/restored. Notifications, mail/webhook ledgers, Oban jobs, and logo file bytes are also outside the business JSON. Preserve the deployment database and upload storage separately when a complete installation recovery is required. Restoring a backup into a different business copies the images it names under that business, so deleting them in the original business does not break the restored one; an image file already gone is left as a broken path. Images no business uses are deleted weekly, so an old backup can name images that no longer exist. Reconfigure credentials and verify logo availability after moving data to a new environment.
 
-The backup download route requires an owner. The current restore handler is on the authenticated Settings page and has not been given the same explicit owner check; do not describe restoration as consistently owner-only until that is addressed in application code. Restore's raw SQL qualifies the current business schema when resynchronizing identifiers.
+Both backup download and backup restore are restricted to business owners: `handle_event("restore_backup", ...)` in `lib/quantum_billing_web/live/settings/settings_live.ex` (lines 511–517) explicitly rejects non-owner users, and this authorization check is verified in `test/quantum_billing_web/pentest_test.exs` (line 78).
 
 ## 17. Suggested operating sequence
 
