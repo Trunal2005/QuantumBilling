@@ -339,6 +339,8 @@ defmodule QuantumBilling.Backup do
     end
   end
 
+  def restore_json(_not_a_string), do: {:error, "No backup file was provided."}
+
   @doc "Read-only preview of the exact backup bytes. Returns counts and bounded diagnostics."
   def preview_json(json_string) when is_binary(json_string) do
     with {:ok, _data, plan} <- prepare_restore(json_string) do
@@ -349,7 +351,8 @@ defmodule QuantumBilling.Backup do
   def preview_json(_), do: {:error, "No backup file was provided."}
 
   @doc "Apply only the backup bytes confirmed by their SHA-256 digest."
-  def restore_confirmed_json(json_string, digest) when is_binary(json_string) and is_binary(digest) do
+  def restore_confirmed_json(json_string, digest)
+      when is_binary(json_string) and is_binary(digest) do
     if digest == backup_digest(json_string) do
       restore_json(json_string)
     else
@@ -366,17 +369,27 @@ defmodule QuantumBilling.Backup do
          :ok <- check_version(raw) do
       data = raw |> upgrade() |> keep_valid_assets() |> keep_valid_definitions()
       diagnostics = validate_restore_rows(data)
+
       if diagnostics == [] do
-        incoming = Map.new(@sections, fn {key, _, _} ->
-          {key, length(rows(data, Atom.to_string(key)))}
-        end)
-        replaced = Map.new(@sections, fn {key, schema, _} ->
-          {key, Repo.aggregate(schema, :count, :id)}
-        end)
-        {:ok, data, %{digest: backup_digest(json_string), source_version: raw["version"],
-                      incoming: incoming, replaced: replaced,
-                      installation_local: ["users", "sessions", "credentials"],
-                      diagnostics: Enum.take(asset_diagnostics(data), 50)}}
+        incoming =
+          Map.new(@sections, fn {key, _, _} ->
+            {key, length(rows(data, Atom.to_string(key)))}
+          end)
+
+        replaced =
+          Map.new(@sections, fn {key, schema, _} ->
+            {key, Repo.aggregate(schema, :count, :id)}
+          end)
+
+        {:ok, data,
+         %{
+           digest: backup_digest(json_string),
+           source_version: raw["version"],
+           incoming: incoming,
+           replaced: replaced,
+           installation_local: ["users", "sessions", "credentials"],
+           diagnostics: Enum.take(asset_diagnostics(data), 50)
+         }}
       else
         {:error, {:invalid_backup, diagnostics}}
       end
@@ -389,23 +402,40 @@ defmodule QuantumBilling.Backup do
     @sections
     |> Enum.flat_map(fn {key, schema, fields} ->
       name = Atom.to_string(key)
+
       case data[name] do
-        nil -> []
+        nil ->
+          []
+
         entries when is_list(entries) ->
           duplicates = entries |> Enum.filter(&is_map/1) |> Enum.map(& &1["id"])
           repeated = duplicates -- Enum.uniq(duplicates)
-          duplicate_errors = Enum.map(Enum.uniq(repeated), &"#{name}.id: duplicate #{inspect(&1)}")
-          field_errors = entries |> Enum.with_index(1) |> Enum.flat_map(fn
-            {entry, index} when is_map(entry) ->
-              Enum.flat_map(fields, fn field ->
-                value = entry[Atom.to_string(field)]
-                if is_nil(value) or match?({:ok, _}, Ecto.Type.cast(stored_type(schema, field), value)),
-                  do: [], else: ["#{name}[#{index}].#{field}: invalid type"]
-              end)
-            {_entry, index} -> ["#{name}[#{index}]: expected an object"]
-          end)
+
+          duplicate_errors =
+            Enum.map(Enum.uniq(repeated), &"#{name}.id: duplicate #{inspect(&1)}")
+
+          field_errors =
+            entries
+            |> Enum.with_index(1)
+            |> Enum.flat_map(fn
+              {entry, index} when is_map(entry) ->
+                Enum.flat_map(fields, fn field ->
+                  value = entry[Atom.to_string(field)]
+
+                  if is_nil(value) or
+                       match?({:ok, _}, Ecto.Type.cast(stored_type(schema, field), value)),
+                     do: [],
+                     else: ["#{name}[#{index}].#{field}: invalid type"]
+                end)
+
+              {_entry, index} ->
+                ["#{name}[#{index}]: expected an object"]
+            end)
+
           duplicate_errors ++ field_errors
-        _ -> ["#{name}: expected a list of rows"]
+
+        _ ->
+          ["#{name}: expected a list of rows"]
       end
     end)
     |> Kernel.++(reference_diagnostics(data))
@@ -414,11 +444,14 @@ defmodule QuantumBilling.Backup do
 
   # Check references that the restore will replace, using the same section IDs.
   defp reference_diagnostics(data) do
-    parents = [{"invoices", "client_id", "clients"},
-               {"invoice_items", "invoice_id", "invoices"},
-               {"quotations", "client_id", "clients"},
-               {"quotation_items", "quotation_id", "quotations"},
-               {"credit_notes", "invoice_id", "invoices"}]
+    parents = [
+      {"invoices", "client_id", "clients"},
+      {"invoice_items", "invoice_id", "invoices"},
+      {"quotations", "client_id", "clients"},
+      {"quotation_items", "quotation_id", "quotations"},
+      {"credit_notes", "invoice_id", "invoices"}
+    ]
+
     for {section, field, parent} <- parents,
         {entry, index} <- Enum.with_index(rows(data, section), 1),
         is_map(entry),
@@ -433,8 +466,6 @@ defmodule QuantumBilling.Backup do
         :error == Uploads.locate(String.trim_leading(path, "/uploads/")),
         do: "asset #{path}: unavailable on this server"
   end
-
-  def restore_json(_not_a_string), do: {:error, "No backup file was provided."}
 
   # Only well-formed asset rows are restored; others are dropped.
   defp keep_valid_assets(%{"design_assets" => rows} = data) when is_list(rows) do

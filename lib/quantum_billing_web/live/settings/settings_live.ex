@@ -694,9 +694,10 @@ defmodule QuantumBillingWeb.SettingsLive do
   end
 
   defp preview_backup(socket) do
-    entries = consume_uploaded_entries(socket, :backup_file, fn %{path: path}, _entry ->
-      {:ok, File.read!(path)}
-    end)
+    entries =
+      consume_uploaded_entries(socket, :backup_file, fn %{path: path}, _entry ->
+        {:ok, File.read!(path)}
+      end)
 
     case entries do
       [bytes] ->
@@ -705,15 +706,22 @@ defmodule QuantumBillingWeb.SettingsLive do
             {:noreply, socket |> assign(:backup_preview, plan) |> assign(:backup_bytes, bytes)}
 
           {:error, {:invalid_backup, diagnostics}} ->
-            {:noreply, socket |> assign(:backup_preview, nil) |> assign(:backup_bytes, nil)
+            {:noreply,
+             socket
+             |> assign(:backup_preview, nil)
+             |> assign(:backup_bytes, nil)
              |> put_flash(:error, "Backup preview found: #{Enum.join(diagnostics, "; ")}")}
 
           {:error, reason} ->
-            {:noreply, socket |> assign(:backup_preview, nil) |> assign(:backup_bytes, nil)
+            {:noreply,
+             socket
+             |> assign(:backup_preview, nil)
+             |> assign(:backup_bytes, nil)
              |> put_flash(:error, "Backup preview failed: #{reason}")}
         end
 
-      [] -> {:noreply, put_flash(socket, :error, "Choose a backup file to preview first.")}
+      [] ->
+        {:noreply, put_flash(socket, :error, "Choose a backup file to preview first.")}
     end
   end
 
@@ -726,16 +734,24 @@ defmodule QuantumBillingWeb.SettingsLive do
         socket.assigns.current_scope.user,
         "restored a backup into the business"
       )
+
       {:noreply,
-       socket |> assign(:backup_preview, nil) |> assign(:backup_bytes, nil)
+       socket
+       |> assign(:backup_preview, nil)
+       |> assign(:backup_bytes, nil)
        |> put_flash(:info, "Restored #{restored_summary(counts)}.")
        |> assign_organization(Settings.get_organization())
        |> assign_form(socket.assigns.section)}
     else
       {:error, reason} ->
-        {:noreply, socket |> assign(:backup_preview, nil) |> assign(:backup_bytes, nil)
+        {:noreply,
+         socket
+         |> assign(:backup_preview, nil)
+         |> assign(:backup_bytes, nil)
          |> put_flash(:error, "Restore failed: #{reason}")}
-      _ -> {:noreply, put_flash(socket, :error, "Preview this exact backup before restoring.")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Preview this exact backup before restoring.")}
     end
   end
 
@@ -2277,7 +2293,12 @@ defmodule QuantumBillingWeb.SettingsLive do
           Upload a previously generated QuantumBilling JSON backup file to restore system state.
         </p>
 
-        <form id="restore-form" phx-submit="preview_backup" phx-change="backup_changed" class="mt-4 space-y-3">
+        <form
+          id="restore-form"
+          phx-submit="preview_backup"
+          phx-change="backup_changed"
+          class="mt-4 space-y-3"
+        >
           <div class="flex items-center gap-3">
             <label class={[secondary_button_class(), "cursor-pointer"]}>
               <.icon name="hero-arrow-up-tray" class="size-4" /> Choose Backup File
@@ -2316,9 +2337,15 @@ defmodule QuantumBillingWeb.SettingsLive do
             <.icon name="hero-magnifying-glass" class="size-4" /> Preview Restore
           </button>
         </form>
-        <div :if={@backup_preview} id="backup-preview" class="mt-4 rounded-lg border border-base-300 p-4">
+        <div
+          :if={@backup_preview}
+          id="backup-preview"
+          class="mt-4 rounded-lg border border-base-300 p-4"
+        >
           <h4 class="font-semibold">Restore preflight</h4>
-          <p class="text-xs">Version {@backup_preview.source_version}; SHA-256 {@backup_preview.digest}</p>
+          <p class="text-xs">
+            Version {@backup_preview.source_version}; SHA-256 {@backup_preview.digest}
+          </p>
           <p class="text-xs">Users, sessions and credentials stay local to this installation.</p>
           <ul :if={@backup_preview.diagnostics != []} class="mt-2 text-xs text-warning">
             <li :for={diagnostic <- @backup_preview.diagnostics}>{diagnostic}</li>
@@ -2328,10 +2355,14 @@ defmodule QuantumBillingWeb.SettingsLive do
               {section}: {incoming} incoming, {@backup_preview.replaced[section]} existing replaced
             </li>
           </ul>
-          <button type="button" phx-click="restore_backup"
+          <button
+            id="confirm-restore"
+            type="button"
+            phx-click="restore_backup"
             phx-value-digest={@backup_preview.digest}
             data-confirm="Replace this business's data with the previewed backup?"
-            class={action_button_class()}>
+            class={action_button_class()}
+          >
             Confirm Restore
           </button>
         </div>
