@@ -368,7 +368,7 @@ Moving an e-way bill to the Bin only changes this application's records. It does
 
 A recurring profile connects a client, title, item data, frequency, next run date, status, and an automatic-email flag. Supported frequencies are Monthly, Quarterly, and Annually; profiles can be Active or Paused.
 
-The scheduled sweep is designed to find active due profiles and queue one job per profile. The billing operation creates a Draft invoice, uses the client's payment-term days for its due date, and advances the profile date in the same transaction. An enabled automatic-email flag queues delivery after creation when the client has an email address. The daily sweep runs once for each active business, and each profile job bills in the profile's own business; archived businesses are not billed.
+The scheduled sweep is designed to find active due profiles and queue one job per profile. The billing operation creates a Draft invoice, uses the client's payment-term days for its due date, and advances the profile date in the same transaction. The invoice keeps a snapshot of the client's billing city and PIN code for GST e-invoicing. An enabled automatic-email flag queues delivery after creation when the client has an email address. The daily sweep runs once for each active business, and each profile job bills in the profile's own business; archived businesses are not billed.
 
 Paused/binned profiles and profiles whose clients are binned are skipped. Binning a profile retains its schedule; restoring it can make it immediately due. Manual running and scheduled jobs share the same profile-processing function. Job uniqueness reduces repeated queue insertion, but overlapping manual processing is not a substitute for an accounting review of generated invoices.
 

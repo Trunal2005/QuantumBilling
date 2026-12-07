@@ -324,6 +324,8 @@ defmodule QuantumBilling.Recurring do
       client_email: client.email,
       client_state: client.billing_state,
       client_billing_address: billing_address(client),
+      client_city: client.billing_city,
+      client_pincode: client.billing_pin,
       place_of_supply: client.billing_state,
       invoice_date: today,
       due_date: Date.add(today, client.payment_terms_days || 30),

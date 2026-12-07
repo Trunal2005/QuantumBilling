@@ -3,10 +3,12 @@ defmodule QuantumBilling.RecurringBillingTest do
 
   alias QuantumBilling.Audit
   alias QuantumBilling.Clients
+  alias QuantumBilling.EInvoice
   alias QuantumBilling.Invoices
   alias QuantumBilling.Mail
   alias QuantumBilling.Recurring
   alias QuantumBilling.Recurring.RecurringProfile
+  alias QuantumBilling.Settings
   alias QuantumBilling.Workers.RecurringInvoiceWorker
 
   defp client_fixture(attrs \\ %{}) do
@@ -90,6 +92,32 @@ defmodule QuantumBilling.RecurringBillingTest do
 
       assert Recurring.get_profile!(profile.id).next_run_date ==
                Recurring.advance_date(today, "Monthly")
+    end
+
+    test "copies the city and PIN code needed for the buyer's e-invoice" do
+      {:ok, _} =
+        Settings.update_section(
+          Settings.ensure_organization(),
+          %{
+            "company_name" => "Example Seller",
+            "address" => "10 Example Road",
+            "city" => "Mumbai",
+            "pincode" => "400002",
+            "gstin" => "27AABCA1234A1Z5",
+            "state" => "Maharashtra (27)"
+          },
+          :general
+        )
+
+      client = client_fixture()
+      profile = profile_fixture(client)
+
+      assert {:ok, invoice} = Recurring.process_profile(profile)
+      assert {:ok, xml} = EInvoice.xml_for(invoice)
+      assert {:ok, {"Invoice", _, sections}} = Saxy.SimpleForm.parse_string(xml)
+      assert {"BuyerDtls", _, buyer_details} = List.keyfind(sections, "BuyerDtls", 0)
+      assert {"Loc", _, ["Mumbai"]} = List.keyfind(buyer_details, "Loc", 0)
+      assert {"Pin", _, ["400001"]} = List.keyfind(buyer_details, "Pin", 0)
     end
 
     test "skips a profile whose schedule has already moved on" do
