@@ -410,7 +410,7 @@ Report types accepted by the export (`report_type`) need to be read with their c
 | Tax Liability | Further restricts to E-Invoice Generated invoices. |
 | ITC Summary | Further restricts invoice rows to those with zero cess. There is no purchase/input-credit ledger behind this view. |
 
-When any invoice in the period charged VAT, the dashboard adds VAT to its tax trend and its tax summary shows VAT by rate, and the sales register CSV adds a VAT column, with the tax-number column headed "GSTIN / VAT No.". The sales register also adds one column per custom invoice field.
+When any invoice in the period charged VAT, the dashboard adds VAT to its tax trend and its tax summary shows VAT by rate, and the sales register CSV adds a VAT column, with the tax-number column headed "GSTIN / VAT No.". After Grand Total, the sales register has a Reverse Charge column (Y or N) and the recipient's tax under reverse charge as RC CGST, RC SGST, RC IGST and RC Cess. Total Tax and Grand Total count only the tax charged on the invoice. The sales register also adds one column per custom invoice field.
 
 General report sums combine taxable value and tax, rather than necessarily matching rounded grand totals. Client filtering uses the stored client name; separate clients with the same name can be combined in that view. Choose a status explicitly when the business question needs to exclude Drafts or Cancelled documents.
 

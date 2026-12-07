@@ -5,6 +5,16 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
 
   setup :register_and_log_in_user
 
+  @rc_columns [
+    "Total Tax",
+    "Grand Total",
+    "Reverse Charge",
+    "RC CGST",
+    "RC SGST",
+    "RC IGST",
+    "RC Cess"
+  ]
+
   describe "GET /reports/export" do
     test "downloads a CSV attachment", %{conn: conn} do
       conn = get(conn, ~p"/reports/export")
@@ -126,6 +136,8 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
         invoice_number: "RCM-REPORT",
         invoice_date: Date.utc_today(),
         status: "Sent",
+        # A comma in a cell must not shift the columns after it.
+        client_name: "Acme, Legal Services",
         taxable_value: 1_000_000,
         cgst_amount: 0,
         sgst_amount: 0,
@@ -156,26 +168,31 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
         round_off: 0
       })
 
-      body =
-        conn
-        |> get(~p"/reports/export?#{[report_type: "Sales Register", date_range: "This Year"]}")
-        |> response(200)
+      rows = sales_register(conn)
+      reverse = Enum.find(rows, &(&1["Invoice Number"] == "RCM-REPORT"))
+      forward = Enum.find(rows, &(&1["Invoice Number"] == "FORWARD-REPORT"))
 
-      rows = String.split(body, "\r\n", trim: true)
-      reverse_row = Enum.find(rows, &String.contains?(&1, "RCM-REPORT"))
-      forward_row = Enum.find(rows, &String.contains?(&1, "FORWARD-REPORT"))
+      assert reverse["Client"] == "Acme, Legal Services"
 
-      assert reverse_row
-      assert forward_row
+      assert Map.take(reverse, @rc_columns) == %{
+               "Total Tax" => "0.00",
+               "Grand Total" => "10000.00",
+               "Reverse Charge" => "Y",
+               "RC CGST" => "900.00",
+               "RC SGST" => "900.00",
+               "RC IGST" => "0.00",
+               "RC Cess" => "0.00"
+             }
 
-      reverse_columns = String.split(reverse_row, ",")
-      forward_columns = String.split(forward_row, ",")
-
-      assert Enum.slice(reverse_columns, 11, 7) ==
-               ["0.00", "10000.00", "Y", "900.00", "900.00", "0.00", "0.00"]
-
-      assert Enum.slice(forward_columns, 11, 7) ==
-               ["1800.00", "11800.00", "N", "0.00", "0.00", "0.00", "0.00"]
+      assert Map.take(forward, @rc_columns) == %{
+               "Total Tax" => "1800.00",
+               "Grand Total" => "11800.00",
+               "Reverse Charge" => "N",
+               "RC CGST" => "0.00",
+               "RC SGST" => "0.00",
+               "RC IGST" => "0.00",
+               "RC Cess" => "0.00"
+             }
     end
 
     test "exports VAT reverse-charge flag", %{conn: conn} do
@@ -195,15 +212,21 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
         |> get(~p"/reports/export?#{[report_type: "Sales Register", date_range: "This Year"]}")
         |> response(200)
 
-      [header | rows] = String.split(body, "\r\n", trim: true)
-      row = Enum.find(rows, &String.contains?(&1, "VAT-RCM-REPORT"))
+      [header | _rows] = String.split(body, "\r\n", trim: true)
 
       assert header =~ "GSTIN / VAT No."
       assert header =~ "VAT,Total Tax,Grand Total,Reverse Charge,RC CGST,RC SGST,RC IGST,RC Cess"
-      assert row
 
-      assert Enum.slice(String.split(row, ","), 14, 5) ==
-               ["Y", "0.00", "0.00", "0.00", "0.00"]
+      row = conn |> sales_register() |> Enum.find(&(&1["Invoice Number"] == "VAT-RCM-REPORT"))
+
+      assert Map.take(row, ["Reverse Charge", "RC CGST", "RC SGST", "RC IGST", "RC Cess"]) ==
+               %{
+                 "Reverse Charge" => "Y",
+                 "RC CGST" => "0.00",
+                 "RC SGST" => "0.00",
+                 "RC IGST" => "0.00",
+                 "RC Cess" => "0.00"
+               }
     end
 
     test "requires authentication" do
@@ -211,5 +234,19 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
 
       assert response(conn, 403)
     end
+  end
+
+  # The sales register as one map per row, keyed by column header. Parsed as
+  # real CSV, so quoted cells with commas stay whole.
+  defp sales_register(conn) do
+    body =
+      conn
+      |> get(~p"/reports/export?#{[report_type: "Sales Register", date_range: "This Year"]}")
+      |> response(200)
+
+    {:ok, %{headers: headers, rows: rows}} =
+      QuantumBilling.Spreadsheet.parse(body, "sales-register.csv")
+
+    Enum.map(rows, &(headers |> Enum.zip(&1) |> Map.new()))
   end
 end
